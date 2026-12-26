@@ -218,7 +218,8 @@
     muffledThreshold: 22,
     hearFloor: -16,       // 低于此信号强度才彻底听不见；介于 hearFloor 与 muffledThreshold 之间 = 断续残字
     sightRange: 340,
-    fov: 68,
+    fov: 68,              // 感知视锥半角（度）：用于视线/遮挡判定，与下方第一人称镜头视野分开
+    fpvFov: 88,           // 第一人称预览镜头水平视野（度）：只影响画面宽窄，不改感知判定
     eyeHeight: 1.5,       // 视线高度（米）：从眼睛水平看出去，高于此值的墙/家具挡视线，低于的可越过
     doorPeerRange: 140,   // 靠近门洞多少 px 内可借门洞窥视
     doorDepth: 120,       // 门洞另一侧可见深度

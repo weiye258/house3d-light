@@ -154,7 +154,8 @@
         <label>闷声阈值<input id="cfg-muffledThreshold" type="number" step="1"></label>
         <label>可闻下限<input id="cfg-hearFloor" type="number" step="1"></label>
         <label>视距<input id="cfg-sightRange" type="number" step="10"></label>
-        <label>视锥半角<input id="cfg-fov" type="number" step="1"></label>
+        <label>视锥半角<input id="cfg-fov" type="number" step="1" title="感知视锥半角（度）：地图视野扇区和视线/遮挡判定用，左右各展开这么多度"></label>
+        <label>第一人称视野<input id="cfg-fpvFov" type="number" step="2" min="50" max="120" title="第一人称预览镜头的水平视野（度）：越大画面越宽；只影响镜头画面，不改感知视锥"></label>
         <label>眼高（米）<input id="cfg-eyeHeight" type="number" step="0.05" min="0.2" max="2.4" title="视线从眼睛高度水平看出去，高于此值的墙/家具遮挡视野"></label>
         <label>门洞窥视距离<input id="cfg-doorPeerRange" type="number" step="10"></label>
         <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
@@ -193,7 +194,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.45';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.46';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -246,7 +247,7 @@ let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
 let state = { clock:'20:30', actors:[] };
 let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
 let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
-let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110, turnSpeed:240 };
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, fpvFov:88, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110, turnSpeed:240 };
 let lore = '', overview = [];
 let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
 let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
@@ -946,7 +947,8 @@ function drawFirstPerson() {
   const camX = a.x, camY = a.y, camZ = eyeH * FPV_M;
   const hd = (Number(a.facing) || 0) * Math.PI / 180;
   const cosH = Math.cos(hd), sinH = Math.sin(hd);
-  const fov = (Number(cfg.fov) || 68) * Math.PI / 180;
+  const fovDeg = Math.max(40, Math.min(130, Number(cfg.fpvFov) || 88));
+  const fov = fovDeg * Math.PI / 180;
   const focal = (W / 2) / Math.tan(fov / 2);
   const toCam = (p) => {
     const dx = p[0] - camX, dy = p[1] - camY;
