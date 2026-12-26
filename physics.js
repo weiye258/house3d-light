@@ -223,6 +223,7 @@
     doorPeerRange: 140,   // 靠近门洞多少 px 内可借门洞窥视
     doorDepth: 120,       // 门洞另一侧可见深度
     anchorRadius: 90,     // 家具锚点生效距离
+    walkSpeed: 110,       // 我的小人行走速度（px/s；理想公寓约 78px = 1m）
   };
 
   // 核心三档：大声 / 正常 / 小声；另有定向悄悄话、耳语、喊
@@ -245,10 +246,15 @@
   }
   function roomAt(x, y, rects) {
     const rs = rects || ROOM_RECTS;
+    let best = '', bestD = Infinity;
     for (const [name, x1, y1, x2, y2] of rs) {
       if (x >= x1 && x <= x2 && y >= y1 && y <= y2) return name;
+      const dx = x < x1 ? x1 - x : (x > x2 ? x - x2 : 0);
+      const dy = y < y2 ? (y < y1 ? y1 - y : 0) : y - y2;
+      const d = Math.hypot(dx, dy);
+      if (d < bestD) { bestD = d; best = name; }
     }
-    return '客厅';
+    return best || '客厅';
   }
   // 线段穿过轴对齐矩形（slab 法），返回进入参数 t∈[0,1]，不穿过返回 null
   function segRectHit(a, b, r, pad) {
@@ -648,6 +654,62 @@
     return { ok:true, x:pick.x, y:pick.y, room:pick.room, facing:pick.facing, target:targetName, targetActor:!!targetActor };
   }
 
+  // ======================= 角色行走碰撞（供副屏 WASD/方向键操控） =======================
+  function pointSegDist(px, py, x1, y1, x2, y2) {
+    const vx = x2 - x1, vy = y2 - y1;
+    const l2 = vx*vx + vy*vy;
+    let t = l2 > 0 ? ((px - x1)*vx + (py - y1)*vy) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + vx*t), py - (y1 + vy*t));
+  }
+  // 某个位置能否站人：实墙/玻璃/矮墙/结构块/家具都挡路，门洞与开放通口可过
+  function canStandAt(mapIdOrMap, x, y, opts) {
+    const mp = (mapIdOrMap && mapIdOrMap.roomRects) ? mapIdOrMap : getMap(mapIdOrMap);
+    const R = opts && opts.radius != null ? Number(opts.radius) : 7;
+    const wallHalf = opts && opts.wallHalf != null ? Number(opts.wallHalf) : 4.2;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const bb = mapBounds(mp);
+    if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) return false;
+    for (const w of mp.walls) {
+      if (!w || w.kind === 'door' || w.kind === 'open') continue;
+      if (pointSegDist(x, y, w.x1, w.y1, w.x2, w.y2) < R + wallHalf) return false;
+    }
+    for (const b of (mp.blocks || [])) {
+      if (x > b.x1 - R && x < b.x2 + R && y > b.y1 - R && y < b.y2 + R) return false;
+    }
+    for (const f of (mp.furniture || [])) {
+      if (x > f.x1 - R && x < f.x2 + R && y > f.y1 - R && y < f.y2 + R) return false;
+    }
+    return true;
+  }
+  // 一步移动：小步前进 + 贴墙滑动（斜着撞墙时只保留能走的那一轴）；返回新位置、朝向与是否真的移动
+  function moveActorStep(mover, dx, dy, mapId, opts) {
+    if (!mover) return { moved:false, x:0, y:0 };
+    const mp = getMap(mapId || (opts && opts.mapId) || DEFAULT_MAP);
+    let x = Number(mover.x) || 0, y = Number(mover.y) || 0;
+    const sx = Number(dx) || 0, sy = Number(dy) || 0;
+    const total = Math.hypot(sx, sy);
+    if (!total) return { moved:false, x, y, room: roomAt(x, y, mp.roomRects), facing: mover.facing };
+    const opt = Object.assign({ radius: 7, wallHalf: 4.2 }, opts || {});
+    const steps = Math.max(1, Math.ceil(total / 4));
+    const stepX = sx / steps, stepY = sy / steps;
+    const x0 = x, y0 = y;
+    for (let i = 0; i < steps; i++) {
+      const nx = x + stepX, ny = y + stepY;
+      if (canStandAt(mp, nx, ny, opt)) { x = nx; y = ny; continue; }
+      if (Math.abs(stepX) > 1e-6 && canStandAt(mp, nx, y, opt)) { x = nx; continue; }
+      if (Math.abs(stepY) > 1e-6 && canStandAt(mp, x, ny, opt)) { y = ny; continue; }
+      break;
+    }
+    const mdx = x - x0, mdy = y - y0;
+    const moved = Math.hypot(mdx, mdy) > 0.01;
+    return {
+      moved, x, y,
+      room: roomAt(x, y, mp.roomRects),
+      facing: moved ? Math.round(((Math.atan2(mdy, mdx) * 180 / Math.PI) + 360) % 360) : mover.facing,
+    };
+  }
+
   // 给某张地图的某个房间挑一个合法站位（避开家具、不越界）；换地图时用来安置旧角色和新加入的角色
   // 确定性：同一 (mapId, room, i) 永远得到同一个点
   function suggestSpot(mapId, roomName, i) {
@@ -722,6 +784,7 @@
     segCross, roomAt, castRay, sightLevel, sightDetail, nearestFurniture, visibleFurniture, visualFor,
     hearLevel, hearDetail, parseTags, stripTags, stripMoveTags, parseMoveIntent: stripMoveTags,
     planMove, fragmentText, perceptionFor, buildProtocol,
+    pointSegDist, canStandAt, moveActorStep,
   };
   root.HousePhysics = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

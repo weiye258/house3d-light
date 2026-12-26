@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.40';
-const MANIFEST_VERSION = '1.40.0';
+const VERSION = '1.42';
+const MANIFEST_VERSION = '1.42.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -386,7 +386,7 @@ function lastSpeech(ctx) {
 function buildSnapshot(state, actorName, ctx, speech) {
     const lib = P();
     if (!lib) return '[空间事实：物理引擎尚未加载，暂不注入视野]';
-    const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+    const actors = (Array.isArray(state.actors) ? state.actors : []).map(a => normActor(a, getMapId(ctx)));
     const me = actors.find(a => a.name === actorName) || null;
     const cfg = getCfg(ctx);
     const lines = [
@@ -445,7 +445,7 @@ function buildSnapshot(state, actorName, ctx, speech) {
 function buildOverview(state, ctx, speech) {
     const lib = P();
     if (!lib) return [];
-    const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+    const actors = (Array.isArray(state.actors) ? state.actors : []).map(a => normActor(a, getMapId(ctx)));
     const cfg = getCfg(ctx);
     const src = speech && speech.speaker ? actors.find(a => a.name === speech.speaker) : null;
     return actors.map((a) => {
@@ -511,7 +511,7 @@ function applyMoveIntentInner(ctx, message) {
     const stripped = lib.stripMoveTags(message.mes);
     if (!stripped.intent) return false;
     const state = getState(ctx);
-    const actors = (state.actors || []).map(normActor);
+    const actors = (state.actors || []).map(a => normActor(a, getMapId(ctx)));
     const mover = actors.find(a => a.name === String(message.name || ''));
     if (!mover) return false;
     const plan = lib.planMove(mover, stripped.intent, actors, getCfg(ctx));
@@ -589,7 +589,7 @@ function maskChatHistory(chat, ctx, meName) {
         const s = store(ctx);
         if (s && s.enabled === false) return 0;
         const state = getState(ctx);
-        const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+        const actors = (Array.isArray(state.actors) ? state.actors : []).map(a => normActor(a, getMapId(ctx)));
         const me = actors.find(a => a.name === meName);
         if (!me) return 0;
         const cfg = getCfg(ctx);
@@ -713,7 +713,7 @@ function armGroupTurn(ctx) {
         const enabled = g.members.filter(m => !disabled.includes(m));
         const idxOk = enabled.map(m => chars.findIndex(c => c && c.avatar === m)).filter(i => i >= 0);
         if (!idxOk.length) return;
-        const actors = (getState(ctx).actors || []).map(normActor);
+        const actors = (getState(ctx).actors || []).map(a => normActor(a, getMapId(ctx)));
         const hist = Array.isArray(ctx.chat) ? ctx.chat : [];
         let last = null;
         for (let i = hist.length - 1; i >= 0; i--) { const m = hist[i]; if (m && !m.is_system) { last = m; break; } }
@@ -1016,7 +1016,7 @@ async function createRoom(ctx, rawName, state) {
     const { getCharacters } = await import(MAIN_URL);
     await getCharacters();
     await openGroupById(gid);
-    saveState(ctxNow() || ctx, { clock: state.clock || '20:30', actors: actors.map(normActor) });
+    saveState(ctxNow() || ctx, { clock: state.clock || '20:30', actors: actors.map(a => normActor(a, getMapId(ctxNow() || ctx))) });
     return { id: gid, name, reused: false };
 }
 
@@ -1075,7 +1075,17 @@ async function handleChatSend(data) {
 function onIncomingState(data) {
     const ctx = ctxNow();
     if (!ctx || !data || !data.state || !Array.isArray(data.state.actors)) return;
-    const clean = { clock: String(data.state.clock || '').slice(0, 20), actors: data.state.actors.map(normActor) };
+    const mapId = getMapId(ctx);
+    const prev = getState(ctx) || {};
+    // 保留 mapRev 等状态字段：副屏只回传 clock/actors，丢掉 mapRev 会让 getState 误以为地图升级过、
+    // 强制把所有角色重置回默认站位（走路/拖动一保存就弹回原位）。
+    const clean = Object.assign({}, prev, {
+        clock: String(data.state.clock || '').slice(0, 20),
+        actors: data.state.actors.map(a => normActor(a, mapId)),
+    });
+    if (data.state.mapRev && typeof data.state.mapRev === 'object') {
+        clean.mapRev = Object.assign({}, prev.mapRev || {}, data.state.mapRev);
+    }
     saveState(ctx, clean);
     const text = syncPromptFor(ctx && !ctx.groupId ? (data.viewerName || null) : null);
     refreshPreview();

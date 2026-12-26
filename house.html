@@ -17,6 +17,9 @@
   #map { display:block; width:100%; height:auto; touch-action:none; user-select:none; }
   .legend { display:flex; gap:10px; flex-wrap:wrap; padding:4px 8px; border-top:1px solid var(--line); color:var(--muted); font-size:10.5px; }
   .legend i { display:inline-block; width:14px; height:4px; vertical-align:middle; margin-right:3px; border-radius:2px; }
+  .walk-pad { display:inline-flex; gap:2px; align-items:center; }
+  .walk-pad button { width:24px; height:22px; padding:0; line-height:20px; font-size:12px; touch-action:none; user-select:none; }
+  .walk-pad button:active { background:#f0c07a; }
   .editor { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px; }
   .editor h3 { margin:0; font-size:12.5px; }
   .row { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
@@ -107,6 +110,10 @@
       <span><i style="background:#d8b98a;border:1px dashed #9d7a4b"></i>门洞：通视通声</span>
       <span><i style="background:#f0c07a"></i>视线扇形：从眼睛高度出发，实墙/高家具遮挡（矮墙·矮家具不挡）</span>
       <span>拖动角色改位置 · 点空白移动选中角色</span>
+      <span id="walk-tip" style="color:#3c6e71;font-weight:700">操控：-</span>
+      <span class="walk-pad" id="walk-pad" title="WASD / 方向键移动我的小人，Shift 加速">
+        <button type="button" data-walk="up" aria-label="向上走">↑</button><button type="button" data-walk="left" aria-label="向左走">←</button><button type="button" data-walk="down" aria-label="向下走">↓</button><button type="button" data-walk="right" aria-label="向右走">→</button>
+      </span>
       <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
     </div>
   </div>
@@ -152,6 +159,7 @@
         <label>门洞窥视距离<input id="cfg-doorPeerRange" type="number" step="10"></label>
         <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
         <label>家具锚点半径<input id="cfg-anchorRadius" type="number" step="10"></label>
+        <label>行走速度<input id="cfg-walkSpeed" type="number" step="5" min="20" max="400" title="我的小人在 2.5D 地图里的行走速度（px/s；理想公寓约 78px/m）"></label>
       </div>
     </details>
   </div>
@@ -184,7 +192,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.40';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.42';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -237,7 +245,7 @@ let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
 let state = { clock:'20:30', actors:[] };
 let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
 let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
-let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90 };
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110 };
 let lore = '', overview = [];
 let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
 let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
@@ -257,6 +265,15 @@ const el = (tag, attrs, text) => {
 };
 const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const roomAt = (x, y) => P ? P.roomAt(x, y, ROOM_RECTS) : (ROOM_RECTS.find(r => x>=r[1]&&x<=r[3]&&y>=r[2]&&y<=r[4]) || ROOM_RECTS[0])[0];
+// 玩家自己的小人：优先按用户人设名匹配（cards 里 isUser / roster[0] = 酒馆用户名 name1）
+const userActorName = () => {
+  const u = (cards || []).find(c => c && c.isUser);
+  return (u && u.name) || (roster && roster[0]) || '我';
+};
+const myActor = () => {
+  const nm = userActorName();
+  return state.actors.find(a => a.name === nm) || state.actors.find(a => a.name === '我') || null;
+};
 const castRay = (ox, oy, ang, max, eyeH) => P ? P.castRay(ox, oy, ang, max, WALLS, FURNITURE, eyeH) : {d:max,kind:'none'};
 const sightLevel = (a, b) => P ? P.sightDetail(a, b, cfg, WALLS).level : 'none';
 const hearLevel = (src, dst, ev) => P ? P.hearLevel(src, dst, ev, cfg, WALLS) : 'none';
@@ -1014,6 +1031,7 @@ function renderControls() {
     .map(n => '<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
   $('btn-sync-group').disabled = !activeGroupId;
   $('btn-room-del').disabled = !activeGroupId;
+  renderWalkTip();
 }
 function renderSenseMini() {
   const v = state.actors.find(a => a.id === viewerId) || state.actors[0];
@@ -1407,6 +1425,133 @@ window.addEventListener('message', (e) => {
     busy = !!d.busy; $('chat-send').disabled = busy;
     $('chat-status').textContent = busy ? '模型生成中…' : (activeGroupId ? '房间=群聊 · 记录共用' : '与酒馆同步');
   }
+});
+
+/* ---------------- 玩家操控：WASD / 方向键 / 屏幕方向键 ---------------- */
+const WALK_KEYS = {
+  KeyW:'up', ArrowUp:'up', KeyS:'down', ArrowDown:'down',
+  KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
+};
+const walk = { held:new Set(), active:false, raf:0, lastT:0, lastRender:0, dirty:false, touched:false, run:false };
+function walkTokenDir(tok) {
+  if (tok.startsWith('pad:')) return tok.slice(4);
+  return WALK_KEYS[tok] || '';
+}
+function walkInputDir() {
+  let up=false, down=false, left=false, right=false;
+  for (const tok of walk.held) {
+    const d = walkTokenDir(tok);
+    if (d === 'up') up = true; else if (d === 'down') down = true;
+    else if (d === 'left') left = true; else if (d === 'right') right = true;
+  }
+  const sx = (right?1:0) - (left?1:0); // 屏幕右为正
+  const sy = (down?1:0) - (up?1:0);   // 屏幕下为正
+  if (!sx && !sy) return null;
+  // 等距投影反解到地图世界方向：屏幕上=世界(-1,-1) 归一化，屏幕上/下/左/右分别对应 4 张朝向贴图
+  let dx = sx + sy, dy = -sx + sy;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dx / len, y: dy / len };
+}
+function isTypingTarget(t) {
+  if (!t) return false;
+  const tag = String(t.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
+}
+function renderWalkTip() {
+  const tip = $('walk-tip'); if (!tip) return;
+  const me = myActor();
+  tip.textContent = me ? ('操控 ' + me.name + '：WASD / 方向键（Shift 加速）') : '操控：先把自己的角色加入房间';
+}
+// 行走时只重绘地图角色/视锥/第一人称/感知条，不重建下拉与聊天等整页 DOM，保持流畅
+function renderWalkVisual() {
+  drawOverlay(); drawActors(); drawFirstPerson(); renderSenseMini(); renderWalkTip();
+}
+function stopWalk(save) {
+  if (walk.raf) { cancelAnimationFrame(walk.raf); walk.raf = 0; }
+  walk.active = false; walk.lastT = 0; walk.lastRender = 0; walk.run = false;
+  if (walk.held.size) walk.held.clear();
+  if (walk.dirty) {
+    walk.dirty = false;
+    if (save !== false) commit(true); else render(false);
+  } else if (walk.touched) {
+    if (save !== false) commit(true); else render(false);
+  }
+  walk.touched = false;
+}
+function ensureWalk() {
+  const me = myActor();
+  if (!me) {
+    $('chat-notice').textContent = '你的角色不在房间里：先在上方「角色卡」选自己的卡并点「加入房间」';
+    walk.held.clear(); return false;
+  }
+  if (selectedId !== me.id) selectedId = me.id;
+  if (viewerId !== me.id) {
+    viewerId = me.id;
+    const v = $('viewer'); if (v) v.value = viewerId;
+  }
+  walk.touched = true;
+  if (!walk.active) {
+    walk.active = true; walk.lastT = 0; walk.lastRender = 0;
+    walk.raf = requestAnimationFrame(walkFrame);
+  }
+  renderWalkVisual();
+  return true;
+}
+function walkFrame(now) {
+  if (!walk.active) return;
+  const me = myActor();
+  const dir = walkInputDir();
+  if (!me || !dir) { stopWalk(true); return; }
+  const dt = walk.lastT ? Math.min(0.05, Math.max(0.001, (now - walk.lastT) / 1000)) : 0.016;
+  walk.lastT = now;
+  const speed = Math.max(20, Number(cfg.walkSpeed) || 110) * (walk.run ? 1.8 : 1);
+  const dist = speed * dt;
+  const res = (P && P.moveActorStep) ? P.moveActorStep(me, dir.x * dist, dir.y * dist, mapId, { radius: 7 }) : null;
+  if (res && res.moved) {
+    me.x = res.x; me.y = res.y;
+    if (res.room) me.room = res.room;
+    if (res.facing != null) me.facing = res.facing;
+    walk.dirty = true;
+  }
+  if (now - walk.lastRender >= 33) { walk.lastRender = now; renderWalkVisual(); }
+  walk.raf = requestAnimationFrame(walkFrame);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') walk.run = true;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isTypingTarget(e.target)) return;
+  if (!WALK_KEYS[e.code]) return;
+  if (!myActor()) return;
+  e.preventDefault();
+  if (!walk.held.has(e.code)) {
+    walk.held.add(e.code);
+    ensureWalk();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') walk.run = false;
+  if (!WALK_KEYS[e.code]) return;
+  if (walk.held.delete(e.code) && !walk.held.size) stopWalk(true);
+});
+window.addEventListener('blur', () => { if (walk.held.size || walk.active) stopWalk(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && (walk.held.size || walk.active)) stopWalk(true); });
+document.querySelectorAll('#walk-pad button[data-walk]').forEach((btn) => {
+  const tok = 'pad:' + btn.dataset.walk;
+  const press = (e) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    if (!myActor()) { ensureWalk(); return; }
+    try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+    walk.held.add(tok);
+    ensureWalk();
+  };
+  const release = () => {
+    if (walk.held.delete(tok) && !walk.held.size) stopWalk(true);
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
 });
 
 /* ---------------- 初始化 ---------------- */
