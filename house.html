@@ -193,7 +193,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.44';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.45';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -326,6 +326,22 @@ const iso = (x, y, z) => {
   return { x: ISO.ox + ISO.k * (x - y) * ISO.c, y: ISO.oy + ISO.k * (x + y) * ISO.s - zz };
 };
 const isoPts = (arr) => arr.map(([x, y, z]) => { const p = iso(x, y, z || 0); return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+// 水平圆/竖面椭圆（等距装饰用）：返回 [x,y,z] 点列
+const isoCirclePts = (cx, cy, z, r, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, z || 0]); }
+  return out;
+};
+const isoEllipseY = (cx, y, cz, rx, rz, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz]); }
+  return out;
+};
+const isoEllipseX = (x, cy, cz, ry, rz, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([x, cy + Math.sin(a) * ry, cz + Math.cos(a) * rz]); }
+  return out;
+};
 const unIso = (sx, sy) => {
   const u = (sx - ISO.ox) / (ISO.k * ISO.c);
   const v = (sy - ISO.oy) / (ISO.k * ISO.s);
@@ -349,6 +365,14 @@ function drawBox(parent, x1, y1, x2, y2, H, style, opts) {
   addPoly(parent, [[x1,y2,0],[x2,y2,0],[x2,y2,H],[x1,y2,H]], { fill:s1, stroke, 'stroke-width':opts.sw || 0.8 });
   addPoly(parent, [[x2,y1,0],[x2,y2,0],[x2,y2,H],[x2,y1,H]], { fill:s2, stroke, 'stroke-width':opts.sw || 0.8 });
   addPoly(parent, [[x1,y1,H],[x2,y1,H],[x2,y2,H],[x1,y2,H]], { fill:top, stroke, 'stroke-width':(opts.sw || 1) + 0.1 });
+  if (opts.trim) {
+    // 墙体踢脚线 + 顶部压条：让白墙不再是平涂盒子
+    const tb = Math.min(6, H * 0.15), th = Math.min(3, H * 0.08);
+    addPoly(parent, [[x1,y2,0],[x2,y2,0],[x2,y2,tb],[x1,y2,tb]], { fill:'#9a866d', 'fill-opacity':'.62' });
+    addPoly(parent, [[x2,y1,0],[x2,y2,0],[x2,y2,tb],[x2,y1,tb]], { fill:'#8c7860', 'fill-opacity':'.62' });
+    addPoly(parent, [[x1,y2,H-th],[x2,y2,H-th],[x2,y2,H],[x1,y2,H]], { fill:'#fffdf8', 'fill-opacity':'.55' });
+    addPoly(parent, [[x2,y1,H-th],[x2,y2,H-th],[x2,y2,H],[x2,y1,H]], { fill:'#efe9dc', 'fill-opacity':'.55' });
+  }
 }
 
 const WALL_STYLE = ['#d5cbba', '#beb29e', '#f8f4eb'];
@@ -387,52 +411,153 @@ function drawFurniture(scene, f) {
       addPoly(scene, [[px1, y1+5, tz], [px2, y1+5, tz], [px2, y1+24, tz], [px1, y1+24, tz]], { fill:'#fbf8f1', stroke:'#cbbfa9', 'stroke-width':.7 });
       addPoly(scene, [[px1, y1+24, tz], [px2, y1+24, tz], [px2, y1+24, tz+3.2], [px1, y1+24, tz+3.2]], { fill:'#e9e1d3', stroke:'#cbbfa9', 'stroke-width':.6 });
     });
-    addPoly(scene, [[x1+3, y1+30, tz], [x2-3, y1+30, tz], [x2-3, y2-4, tz], [x1+3, y2-4, tz]], { fill:'#e8d5be', stroke:'#c7ab8d', 'stroke-width':.7 });
-    const fa = iso(x1+4, y1+44, tz), fb = iso(x2-4, y1+44, tz);
-    scene.appendChild(el('line', { x1:fa.x.toFixed(1), y1:fa.y.toFixed(1), x2:fb.x.toFixed(1), y2:fb.y.toFixed(1), stroke:'rgba(160,125,90,.45)', 'stroke-width':1 }));
+    // 被子主体 + 床尾搭毯 + 折痕
+    addPoly(scene, [[x1+3, y1+30, tz], [x2-3, y1+30, tz], [x2-3, y2-4, tz], [x1+3, y2-4, tz]], { fill:'#e6d4bd', stroke:'#c7ab8d', 'stroke-width':.7 });
+    addPoly(scene, [[x1+3, y1+34, tz+0.4], [x2-3, y1+34, tz+0.4], [x2-3, y1+44, tz+0.4], [x1+3, y1+44, tz+0.4]], { fill:'#f2e7d7', 'fill-opacity':'.9' });
+    addPoly(scene, [[x1+3, y2-52, tz+0.3], [x2-3, y2-52, tz+0.3], [x2-3, y2-4, tz+0.3], [x1+3, y2-4, tz+0.3]], { fill:'#c58d6c', stroke:'#a87455', 'stroke-width':.7, 'fill-opacity':'.9' });
+    for (let yy = y1 + 56; yy < y2 - 10; yy += 26) {
+      addFloorLine(scene, x1 + 8, yy, x2 - 8, yy, 'rgba(150,115,82,.24)', 1);
+    }
+    // 床尾凳/脚垫
+    addPoly(scene, [[x1+10, y2-26, tz+4], [x2-10, y2-26, tz+4], [x2-10, y2-16, tz+4], [x1+10, y2-16, tz+4]], { fill:'#b98b6f', stroke:'#9c7157', 'stroke-width':.5, 'fill-opacity':'.62' });
   } else if (kind === 'sofa') {
     const bs = Math.min(11, w * 0.2);
     drawBox(scene, x2 - bs, y1 + 2, x2, y2 - 2, H + 9, [style[0], style[1], '#dfd9cd'], { stroke:'#8f8270' });
     drawBox(scene, x1, y1, x2 - bs + 1, y1 + 7, H + 3, style, { stroke:'#8f8270' });
     drawBox(scene, x1, y2 - 7, x2 - bs + 1, y2, H + 3, style, { stroke:'#8f8270' });
-    const midY = (y1 + y2) / 2, ca = iso(x1 + 4, midY, H + 3.4), cb = iso(x2 - bs - 1, midY, H + 3.4);
-    scene.appendChild(el('line', { x1:ca.x.toFixed(1), y1:ca.y.toFixed(1), x2:cb.x.toFixed(1), y2:cb.y.toFixed(1), stroke:'rgba(110,100,85,.28)', 'stroke-width':1 }));
+    // 座垫分块 + 靠枕
+    const midY = (y1 + y2) / 2, midX = (x1 + x2 - bs) / 2;
+    const ca = iso(x1 + 4, midY, H + 3.4), cb = iso(x2 - bs - 1, midY, H + 3.4);
+    scene.appendChild(el('line', { x1:ca.x.toFixed(1), y1:ca.y.toFixed(1), x2:cb.x.toFixed(1), y2:cb.y.toFixed(1), stroke:'rgba(110,100,85,.35)', 'stroke-width':1 }));
+    const da = iso(midX, y1 + 10, H + 3.6), db = iso(midX, y2 - 10, H + 3.6);
+    scene.appendChild(el('line', { x1:da.x.toFixed(1), y1:da.y.toFixed(1), x2:db.x.toFixed(1), y2:db.y.toFixed(1), stroke:'rgba(110,100,85,.26)', 'stroke-width':1 }));
+    const c1 = H + 8;
+    addPoly(scene, [[x1+12, y1+12, c1], [x1+12+Math.min(22,w*0.22), y1+12, c1], [x1+12+Math.min(22,w*0.22), y1+25, c1], [x1+12, y1+25, c1]], { fill:'#d7a77f', stroke:'#b88863', 'stroke-width':.6, 'fill-opacity':'.9' });
+    addPoly(scene, [[x2-bs-30, y2-32, c1], [x2-bs-12, y2-32, c1], [x2-bs-12, y2-18, c1], [x2-bs-30, y2-18, c1]], { fill:'#9fb3ae', stroke:'#7e948f', 'stroke-width':.6, 'fill-opacity':'.9' });
   } else if (kind === 'toilet') {
     drawBox(scene, x1 + 5, y1 + 2, x2 - 5, y1 + 16, 20, style, { stroke:'#9aa7a6' });
-    addPoly(scene, [[x1+9, y1+23, H+1.2], [x2-9, y1+23, H+1.2], [x2-11, y2-7, H+1.2], [x1+11, y2-7, H+1.2]], { fill:'#fbfdfd', stroke:'#b7c4c3', 'stroke-width':.8 });
+    addPoly(scene, [[x1+14, y1+5, 20.5], [x2-14, y1+5, 20.5], [x2-14, y1+12, 20.5], [x1+14, y1+12, 20.5]], { fill:'#eef4f3', stroke:'#b7c4c3', 'stroke-width':.5 });
+    const bowl = isoCirclePts((x1+x2)/2, y1 + 38, tz, Math.min(w*0.36, 16), 18).map(p => [p[0], p[1] * 1.0 + 2, p[2]]);
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 36, H + 1.2, Math.min(w*0.38, 18), 20), { fill:'#fbfdfd', stroke:'#aab9b8', 'stroke-width':.9 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 39, H + 1.8, Math.min(w*0.24, 11), 16), { fill:'#e6eff0', stroke:'#bccaca', 'stroke-width':.6 });
   } else if (kind === 'tub') {
-    addPoly(scene, [[x1+9, y1+8, tz], [x2-9, y1+8, tz], [x2-11, y2-8, tz], [x1+11, y2-8, tz]], { fill:'#cfe6ec', stroke:'#a3c5cd', 'stroke-width':.8 });
-    const ha = iso(x1+13, y1+13, tz+0.4), hb = iso(x2-15, y1+13, tz+0.4);
-    scene.appendChild(el('line', { x1:ha.x.toFixed(1), y1:ha.y.toFixed(1), x2:hb.x.toFixed(1), y2:hb.y.toFixed(1), stroke:'rgba(255,255,255,.55)', 'stroke-width':1.2 }));
+    addPoly(scene, [[x1+8, y1+8, tz], [x2-8, y1+8, tz], [x2-10, y2-8, tz], [x1+10, y2-8, tz]], { fill:'#bfe0e9', stroke:'#93b9c3', 'stroke-width':1 });
+    addPoly(scene, [[x1+14, y1+13, tz+0.4], [x2-14, y1+13, tz+0.4], [x2-16, y2-13, tz+0.4], [x1+16, y2-13, tz+0.4]], { fill:'#d8edf3', stroke:'#a7c9d2', 'stroke-width':.6, 'fill-opacity':'.85' });
+    const ha = iso(x1+18, y1+19, tz+0.5), hb = iso(x2-20, y1+19, tz+0.5);
+    scene.appendChild(el('line', { x1:ha.x.toFixed(1), y1:ha.y.toFixed(1), x2:hb.x.toFixed(1), y2:hb.y.toFixed(1), stroke:'rgba(255,255,255,.62)', 'stroke-width':1.3 }));
+    // 排水口 + 龙头
+    addPoly(scene, isoCirclePts(x1 + 22, y1 + 24, tz+0.7, 3.2, 10), { fill:'#9fb9c0', stroke:'#7e9da5', 'stroke-width':.5 });
+    addPoly(scene, isoCirclePts(x2 - 25, y1 + 22, tz+0.7, 3.2, 10), { fill:'#9fb9c0', stroke:'#7e9da5', 'stroke-width':.5 });
+    const fa = iso(x2 - 8, y1 + 14, H - 2), fb = iso(x2 - 8, y1 + 14, H + 9);
+    scene.appendChild(el('line', { x1:fa.x.toFixed(1), y1:fa.y.toFixed(1), x2:fb.x.toFixed(1), y2:fb.y.toFixed(1), stroke:'#8b9aa0', 'stroke-width':2, 'stroke-linecap':'round' }));
+    const fc = iso(x2 - 14, y1 + 14, H + 9);
+    scene.appendChild(el('line', { x1:fb.x.toFixed(1), y1:fb.y.toFixed(1), x2:fc.x.toFixed(1), y2:fc.y.toFixed(1), stroke:'#8b9aa0', 'stroke-width':2, 'stroke-linecap':'round' }));
   } else if (kind === 'counter') {
-    addPoly(scene, [[x1+10, y1+10, tz], [x1+42, y1+10, tz], [x1+42, y2-10, tz], [x1+10, y2-10, tz]], { fill:'#dce9ec', stroke:'#a9c0c5', 'stroke-width':.8 });
-    addPoly(scene, [[x2-46, y1+9, tz], [x2-10, y1+9, tz], [x2-10, y2-9, tz], [x2-46, y2-9, tz]], { fill:'#3f4448', stroke:'#25292c', 'stroke-width':.7, 'fill-opacity':'.85' });
+    // 橱柜门缝 + 台面水槽/灶台 + 龙头
+    for (let i = 1; i <= 3; i++) {
+      const xx = x1 + w * i / 4;
+      const a = iso(xx, y2, 2), b = iso(xx, y2, H - 3);
+      scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(120,116,108,.32)', 'stroke-width':.9 }));
+    }
+    addPoly(scene, [[x1+10, y1+10, tz], [x1+42, y1+10, tz], [x1+42, y2-10, tz], [x1+10, y2-10, tz]], { fill:'#d3e3e8', stroke:'#9eb7be', 'stroke-width':.9 });
+    addPoly(scene, [[x1+14, y1+14, tz+0.3], [x1+38, y1+14, tz+0.3], [x1+38, y2-14, tz+0.3], [x1+14, y2-14, tz+0.3]], { fill:'#e6f1f4', stroke:'#b6cbd0', 'stroke-width':.5 });
+    const fbase = iso(x1 + 26, y1 + 13, tz), ftop = iso(x1 + 26, y1 + 13, tz + 8), fspout = iso(x1 + 36, y1 + 13, tz + 8);
+    scene.appendChild(el('polyline', { points:[fbase.x.toFixed(1)+','+fbase.y.toFixed(1), ftop.x.toFixed(1)+','+ftop.y.toFixed(1), fspout.x.toFixed(1)+','+fspout.y.toFixed(1)], fill:'none', stroke:'#7f9299', 'stroke-width':1.8, 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+    addPoly(scene, [[x2-48, y1+9, tz], [x2-10, y1+9, tz], [x2-10, y2-9, tz], [x2-48, y2-9, tz]], { fill:'#3f4448', stroke:'#25292c', 'stroke-width':.7, 'fill-opacity':'.88' });
+    [[x2-38, y1+20], [x2-20, y1+20], [x2-38, y2-20], [x2-20, y2-20]].forEach(([bx, by]) => {
+      addPoly(scene, isoCirclePts(bx, by, tz+0.4, 4.2, 10), { fill:'#6f767b', stroke:'#25292c', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(bx, by, tz+0.6, 2.0, 8), { fill:'#3b4044' });
+    });
+    // 台面小物：砧板/调味瓶
+    addPoly(scene, [[x1+48, y1+12, tz+0.2], [x1+62, y1+12, tz+0.2], [x1+62, y2-14, tz+0.2], [x1+48, y2-14, tz+0.2]], { fill:'#d8b88e', stroke:'#b5946d', 'stroke-width':.5 });
   } else if (kind === 'washer') {
     addPoly(scene, [[x1+5, y1+5, tz], [x2-5, y1+5, tz], [x2-5, y2-5, tz], [x1+5, y2-5, tz]], { fill:'#cbd7da', stroke:'#a7b6b9', 'stroke-width':.8 });
-    addPoly(scene, [[x1+10, y1+10, tz+0.3], [x2-10, y1+10, tz+0.3], [x2-10, y2-10, tz+0.3], [x1+10, y2-10, tz+0.3]], { fill:'#dbe6e8', stroke:'#9fb2b5', 'stroke-width':.6 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, (y1+y2)/2, tz+0.4, Math.min(w, d) * 0.28, 20), { fill:'#e4eef0', stroke:'#9fb2b5', 'stroke-width':.7 });
+    // 滚筒门（南面）+ 控制面板
+    const cx = (x1 + x2) / 2, cz = H * 0.52, rr = Math.min(w, H) * 0.27;
+    addPoly(scene, isoEllipseY(cx, y2 + 0.4, cz, rr, rr * 0.9, 20), { fill:'#7f9196', stroke:'#56696e', 'stroke-width':1 });
+    addPoly(scene, isoEllipseY(cx, y2 + 0.7, cz, rr * 0.72, rr * 0.65, 18), { fill:'#b9d6dd', stroke:'#6f8a91', 'stroke-width':.7, 'fill-opacity':'.9' });
+    const ka = iso(x1 + 8, y2 + 0.6, H - 5), kb = iso(x2 - 8, y2 + 0.6, H - 5);
+    scene.appendChild(el('line', { x1:ka.x.toFixed(1), y1:ka.y.toFixed(1), x2:kb.x.toFixed(1), y2:kb.y.toFixed(1), stroke:'#9fb1b5', 'stroke-width':1.2 }));
   } else if (kind === 'vanity') {
     addPoly(scene, [[x1+9, y1+9, tz], [x2-9, y1+9, tz], [x2-9, y2-14, tz], [x1+9, y2-14, tz]], { fill:'#edf3f3', stroke:'#aabdbc', 'stroke-width':.8 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 28, tz+0.4, Math.min(w*0.30, 16), 20), { fill:'#cfe2e6', stroke:'#9db6bb', 'stroke-width':.8 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 28, tz+0.7, Math.min(w*0.20, 10), 16), { fill:'#e7f2f4', stroke:'#b9cdd1', 'stroke-width':.5 });
+    const fb = iso((x1+x2)/2, y1 + 10, tz), ft = iso((x1+x2)/2, y1 + 10, tz + 7), fs = iso((x1+x2)/2, y1 + 17, tz + 7);
+    scene.appendChild(el('polyline', { points:[fb.x.toFixed(1)+','+fb.y.toFixed(1), ft.x.toFixed(1)+','+ft.y.toFixed(1), fs.x.toFixed(1)+','+fs.y.toFixed(1)], fill:'none', stroke:'#7f9299', 'stroke-width':1.7, 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+    // 台面瓶罐
+    addPoly(scene, isoCirclePts(x2 - 16, y1 + 20, tz+0.5, 3.2, 10), { fill:'#d7a7a0', stroke:'#b1837c', 'stroke-width':.5 });
+    addPoly(scene, isoCirclePts(x2 - 24, y1 + 15, tz+0.5, 2.5, 10), { fill:'#a9c3a7', stroke:'#839d81', 'stroke-width':.5 });
   } else if (kind === 'table' || kind === 'desk') {
-    addPoly(scene, [[x1+3, y1+3, tz], [x2-3, y1+3, tz], [x2-3, y2-3, tz], [x1+3, y2-3, tz]], { fill: f.name === '吧台' ? '#f4f1ea' : '#e2cba5', stroke: f.name === '吧台' ? '#beb6a7' : '#bfa37d', 'stroke-width':.7 });
-    if (kind === 'desk') addPoly(scene, [[x1+8, y1+8, tz+0.3], [x2-22, y1+8, tz+0.3], [x2-22, y1+26, tz+0.3], [x1+8, y1+26, tz+0.3]], { fill:'#e9e5db', stroke:'#c1b8a6', 'stroke-width':.6 });
+    const isBar = f.name === '吧台';
+    addPoly(scene, [[x1+3, y1+3, tz], [x2-3, y1+3, tz], [x2-3, y2-3, tz], [x1+3, y2-3, tz]], { fill: isBar ? '#f4f1ea' : '#e2cba5', stroke: isBar ? '#beb6a7' : '#bfa37d', 'stroke-width':.8 });
+    if (isBar) {
+      // 吧台杯垫/酒杯
+      for (let i = 0; i < 3; i++) {
+        const bx = x1 + 24 + i * 38, by = y2 - 10;
+        addPoly(scene, isoCirclePts(bx, by, tz+0.4, 5.2, 12), { fill:'#d8d2c6', stroke:'#b6afa2', 'stroke-width':.5 });
+        addPoly(scene, isoCirclePts(bx, by, tz+0.7, 2.4, 10), { fill:'#b8825d', stroke:'#956443', 'stroke-width':.4 });
+      }
+    } else if (f.name === '餐桌') {
+      addPoly(scene, isoCirclePts((x1+x2)/2, (y1+y2)/2, tz+0.4, 14, 18), { fill:'#f6f1e7', stroke:'#c7b8a1', 'stroke-width':.7 });
+      [[x1+14, (y1+y2)/2], [x2-14, (y1+y2)/2]].forEach(([px, py]) => addPoly(scene, isoCirclePts(px, py, tz+0.4, 8, 14), { fill:'#fbf8f2', stroke:'#c7b8a1', 'stroke-width':.6 }));
+    } else if (kind === 'desk') {
+      addPoly(scene, [[x1+8, y1+8, tz+0.3], [x2-22, y1+8, tz+0.3], [x2-22, y1+26, tz+0.3], [x1+8, y1+26, tz+0.3]], { fill:'#2e3236', stroke:'#1f2225', 'stroke-width':.5 });
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 7; c++) {
+        const kx = x1 + 12 + c * ((w - 40) / 8), ky = y1 + 12 + r * 6;
+        addPoly(scene, [[kx, ky, tz+0.5], [kx+3.2, ky, tz+0.5], [kx+3.2, ky+2.6, tz+0.5], [kx, ky+2.6, tz+0.5]], { fill:'#c9cdd1', 'fill-opacity':'.75' });
+      }
+      addPoly(scene, isoCirclePts(x2 - 16, y1 + 22, tz+0.4, 4.2, 10), { fill:'#d9dde0', stroke:'#a8afb4', 'stroke-width':.5 });
+    } else {
+      // 茶几：书 + 杯子
+      addPoly(scene, [[x1+14, y1+14, tz+0.4], [x1+38, y1+14, tz+0.4], [x1+38, y1+30, tz+0.4], [x1+14, y1+30, tz+0.4]], { fill:'#8fa6a1', stroke:'#6f8782', 'stroke-width':.5 });
+      addPoly(scene, [[x1+17, y1+16, tz+2.2], [x1+36, y1+16, tz+2.2], [x1+36, y1+29, tz+2.2], [x1+17, y1+29, tz+2.2]], { fill:'#e9ddc8', stroke:'#bfae94', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(x2 - 14, y2 - 16, tz+0.5, 4.0, 12), { fill:'#f2eee7', stroke:'#bfb6a7', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(x2 - 14, y2 - 16, tz+0.8, 2.2, 10), { fill:'#8a5a3c' });
+    }
   } else if (kind === 'chair') {
     drawBox(scene, x1 + 2, y1 + 4, x1 + 9, y2 - 4, H + 10, [style[0], style[1], '#c9ccd2'], { stroke:'#74777e' });
+    addPoly(scene, [[x1+11, y1+6, H+0.6], [x2-5, y1+6, H+0.6], [x2-5, y2-6, H+0.6], [x1+11, y2-6, H+0.6]], { fill:'#9aa0a8', stroke:'#777d85', 'stroke-width':.6 });
+  } else if (kind === 'screen') {
+    // 屏幕正面发光面板 + 底座
+    addPoly(scene, [[x1+1.5, y1+5, H*0.28], [x1+1.5, y2-5, H*0.28], [x1+1.5, y2-5, H-4], [x1+1.5, y1+5, H-4]], { fill:'#5d7f8e', stroke:'#31454e', 'stroke-width':.8 });
+    addPoly(scene, [[x1+1.1, y1+8, H*0.34], [x1+1.1, y2-8, H*0.34], [x1+1.1, y2-8, H-9], [x1+1.1, y1+8, H-9]], { fill:'#a8d2df', stroke:'#7eaebb', 'stroke-width':.5, 'fill-opacity':'.75' });
   } else if (kind === 'fridge') {
     const zz = H * 0.62, a = iso(x1, y2, zz), b = iso(x2, y2, zz);
-    scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#899096', 'stroke-width':1.4 }));
+    scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#899096', 'stroke-width':1.5 }));
+    const ea = iso(x2, y1, zz), eb = iso(x2, y2, zz);
+    scene.appendChild(el('line', { x1:ea.x.toFixed(1), y1:ea.y.toFixed(1), x2:eb.x.toFixed(1), y2:eb.y.toFixed(1), stroke:'#7d8489', 'stroke-width':1.3 }));
     drawBox(scene, x2 - 11, y2 - 3, x2 - 8, y2, 24, ['#7b8388','#6f777c','#99a1a6'], { stroke:'#6b7378', sw:.5 });
+    drawBox(scene, x2 - 11, y2 - 3, x2 - 8, y2, 16, ['#7b8388','#6f777c','#99a1a6'], { stroke:'#6b7378', sw:.5 });
+    // 冰箱贴
+    addPoly(scene, [[x1+16, y2+0.3, H*0.48], [x1+24, y2+0.3, H*0.48], [x1+24, y2+0.3, H*0.48+6], [x1+16, y2+0.3, H*0.48+6]], { fill:'#d59a7f', 'fill-opacity':'.9' });
+    addPoly(scene, [[x1+30, y2+0.3, H*0.52], [x1+36, y2+0.3, H*0.52], [x1+36, y2+0.3, H*0.52+5], [x1+30, y2+0.3, H*0.52+5]], { fill:'#8fae9d', 'fill-opacity':'.9' });
   } else if (kind === 'wardrobe' || kind === 'shelf') {
     if (kind === 'wardrobe') {
       for (let i = 1; i <= 2; i++) {
         const xx = x1 + w * i / 3;
         const a = iso(xx, y2, 2), b = iso(xx, y2, H - 2);
-        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(86,62,38,.4)', 'stroke-width':1 }));
+        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(86,62,38,.45)', 'stroke-width':1.1 }));
+        const now = iso(xx - 5, y2 + 0.3, H * 0.48), n1 = iso(xx - 5, y2 + 0.3, H * 0.48 + 7);
+        scene.appendChild(el('line', { x1:now.x.toFixed(1), y1:now.y.toFixed(1), x2:n1.x.toFixed(1), y2:n1.y.toFixed(1), stroke:'#7b6444', 'stroke-width':1.6, 'stroke-linecap':'round' }));
+        // 东面门缝
+        const ea = iso(x2, y1 + d * i / 3, 2), eb = iso(x2, y1 + d * i / 3, H - 2);
+        scene.appendChild(el('line', { x1:ea.x.toFixed(1), y1:ea.y.toFixed(1), x2:eb.x.toFixed(1), y2:eb.y.toFixed(1), stroke:'rgba(86,62,38,.35)', 'stroke-width':1 }));
       }
-    } else if (H >= 24) {
-      for (let i = 1; i <= 3; i++) {
-        const zz = H * i / 4, a = iso(x1, y2, zz), b = iso(x2, y2, zz);
-        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(96,72,44,.35)', 'stroke-width':1 }));
+      addPoly(scene, [[x1+6, y2+0.3, H*0.14], [x2-6, y2+0.3, H*0.14], [x2-6, y2+0.3, H*0.20], [x1+6, y2+0.3, H*0.20]], { fill:'rgba(255,250,240,.35)' });
+    } else {
+      // 鞋柜/矮柜：层板线 + 台面小物
+      const rows = H >= 22 ? 3 : 2;
+      for (let i = 1; i <= rows; i++) {
+        const zz = 2 + (H - 4) * i / (rows + 1), a = iso(x1 + 2, y2 + 0.3, zz), b = iso(x2 - 2, y2 + 0.3, zz);
+        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(96,72,44,.42)', 'stroke-width':1 }));
       }
+      // 顶面鞋盒/收纳篮
+      const pw = Math.max(10, w * 0.22), pd = Math.max(8, d * 0.34);
+      [[x1+6, y1+4, '#b98963'], [x1+6+pw+6, y1+4, '#d8c9ae'], [x1+6+(pw+6)*2, y1+4, '#8d9b95']].forEach(([bx, by, col]) => {
+        if (bx + pw > x2 - 3) return;
+        drawBox(scene, bx, by, bx + pw, by + pd, 5, [col, col, col], { stroke:'rgba(70,55,40,.4)', sw:.5 });
+      });
     }
   }
   if (f.label !== false && w >= 34 && d >= 26) {
@@ -473,6 +598,22 @@ function drawRichBase(floor, scene, labels) {
       for (let y = y1 + step; y < y2 - 4; y += step) addFloorLine(floor, x1+2, y, x2-2, y, 'rgba(70,95,100,.09)', 1);
     }
   });
+  // 地毯 / 地垫：只画地板层，不影响碰撞与通行
+  if (mapId === 'apartment') {
+    const rugs = [
+      [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.28)'],   // 客厅大地毯
+      [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.22)'],   // 卧室床边垫
+      [536, 42, 610, 92, '#8fa3ab', '#6e858e', 'rgba(255,255,255,.20)'],     // 厨房地垫
+      [346, 334, 404, 366, '#a9b9bd', '#7f9399', 'rgba(255,255,255,.22)'],   // 浴室地垫
+    ];
+    rugs.forEach(([x1,y1,x2,y2,fill,border,line], ri) => {
+      addPoly(floor, [[x1,y1,0.5],[x2,y1,0.5],[x2,y2,0.5],[x1,y2,0.5]], { fill, stroke:border, 'stroke-width':1.1 });
+      addPoly(floor, [[x1+5,y1+5,0.6],[x2-5,y1+5,0.6],[x2-5,y2-5,0.6],[x1+5,y2-5,0.6]], { fill:'none', stroke:line, 'stroke-width':1.2 });
+      if (ri === 0) {
+        for (let yy = y1 + 22; yy < y2 - 8; yy += 26) addFloorLine(floor, x1 + 9, yy, x2 - 9, yy, line, 1);
+      }
+    });
+  }
   // 门洞门槛（open=餐厨开放式通口，只画一条很淡的边界提示，不做门槛）
   WALLS.forEach((w) => {
     if (w.kind === 'open') {
@@ -505,16 +646,37 @@ function drawRichBase(floor, scene, labels) {
     }
     items.push({ key: x2 + y2, kind:'wall', w, r:[x1,y1,x2,y2] });
   });
+  // 门框立柱：让门洞有门套，而不是墙上凭空缺口
+  WALLS.forEach(w => {
+    if (w.kind !== 'door') return;
+    const t = 11, jw = 4.2, jh = WH * 0.92;
+    if (Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1)) {
+      const y1 = w.y1 - t/2, y2 = w.y1 + t/2;
+      [Math.min(w.x1,w.x2), Math.max(w.x1,w.x2)].forEach((xx, i) => {
+        const xa = i ? xx - jw : xx, xb = i ? xx : xx + jw;
+        items.push({ key: xb + y2 + 1.5, kind:'jamb', r:[xa, y1, xb, y2, jh] });
+      });
+    } else {
+      const x1 = w.x1 - t/2, x2 = w.x1 + t/2;
+      [Math.min(w.y1,w.y2), Math.max(w.y1,w.y2)].forEach((yy, i) => {
+        const ya = i ? yy - jw : yy, yb = i ? yy : yy + jw;
+        items.push({ key: x2 + yb + 1.5, kind:'jamb', r:[x1, ya, x2, yb, jh] });
+      });
+    }
+  });
   items.sort((a, b) => a.key - b.key);
   items.forEach((it) => {
     if (it.kind === 'furn') drawFurniture(scene, it.f);
     else if (it.kind === 'glass') drawGlass(scene, it.w);
-    else if (it.kind === 'block') {
+    else if (it.kind === 'jamb') {
+      const r = it.r;
+      drawBox(scene, r[0], r[1], r[2], r[3], r[4], ['#c9b28b', '#b49d76', '#e9dcc3'], { stroke:'#8f7a5d', sw:.7 });
+    } else if (it.kind === 'block') {
       const b = it.b;
-      drawBox(scene, b.x1, b.y1, b.x2, b.y2, WH, WALL_STYLE, { stroke:'#8f8270' });
+      drawBox(scene, b.x1, b.y1, b.x2, b.y2, WH, WALL_STYLE, { stroke:'#8f8270', trim:true });
     } else {
       const w = it.w, r = it.r, low = w.kind === 'low';
-      drawBox(scene, r[0], r[1], r[2], r[3], low ? 20 : WH, low ? LOW_STYLE : WALL_STYLE, { shadow:true, stroke:'#8d816e', sw:.9 });
+      drawBox(scene, r[0], r[1], r[2], r[3], low ? 20 : WH, low ? LOW_STYLE : WALL_STYLE, { shadow:true, stroke:'#8d816e', sw:.9, trim:true });
     }
   });
   if (mapRoomLabels && mapRoomLabels.length) {
@@ -820,69 +982,377 @@ function drawFirstPerson() {
     const sp = projPoly([[x1,y1,0],[x2,y1,0],[x2,y2,0],[x1,y2,0]]);
     if (sp) fillPoly(sp, (mapTint && mapTint[name]) || mapFloor || '#e7dfd0', 1, null);
   });
-  // 1m 透视地面网格（给深度参照）
-  const line3 = (p1, p2) => {
+  // 近平面裁剪后的 3D 线段（只往当前 path 追加，便于批量 stroke）
+  const pathLine3 = (p1, p2) => {
     let A = toCam(p1), B = toCam(p2);
     if (A.fwd < FPV_NEAR && B.fwd < FPV_NEAR) return;
     if (A.fwd < FPV_NEAR) { const t = (FPV_NEAR - A.fwd) / (B.fwd - A.fwd); A = { fwd:FPV_NEAR, right:A.right + (B.right - A.right) * t, up:A.up + (B.up - A.up) * t }; }
     if (B.fwd < FPV_NEAR) { const t = (FPV_NEAR - B.fwd) / (A.fwd - B.fwd); B = { fwd:FPV_NEAR, right:B.right + (A.right - B.right) * t, up:B.up + (A.up - B.up) * t }; }
-    ctx.beginPath();
     ctx.moveTo(W / 2 + focal * (A.right / A.fwd), H / 2 - focal * (A.up / A.fwd));
     ctx.lineTo(W / 2 + focal * (B.right / B.fwd), H / 2 - focal * (B.up / B.fwd));
-    ctx.stroke();
   };
-  ctx.strokeStyle = 'rgba(104,82,52,.11)'; ctx.lineWidth = 1;
-  const gcx = Math.floor(camX / FPV_M), gcy = Math.floor(camY / FPV_M), gr = 7;
-  for (let gx = gcx - gr; gx <= gcx + gr; gx++) line3([gx * FPV_M, (gcy - gr) * FPV_M, 0], [gx * FPV_M, (gcy + gr) * FPV_M, 0]);
-  for (let gy = gcy - gr; gy <= gcy + gr; gy++) line3([(gcx - gr) * FPV_M, gy * FPV_M, 0], [(gcx + gr) * FPV_M, gy * FPV_M, 0]);
+  // 地板材质：木地板长条 / 厨卫瓷砖网格（只画视野附近 7.5m，按房间裁剪）
+  const VIEW_R = 7.5 * FPV_M;
+  ROOM_RECTS.forEach(([name, rx1, ry1, rx2, ry2]) => {
+    const isWood = /卧室|客厅|走廊|玄关/.test(name);
+    const step = 0.5 * FPV_M;
+    const vx1 = Math.max(rx1, camX - VIEW_R), vx2 = Math.min(rx2, camX + VIEW_R);
+    const vy1 = Math.max(ry1, camY - VIEW_R), vy2 = Math.min(ry2, camY + VIEW_R);
+    if (vx1 >= vx2 || vy1 >= vy2) return;
+    ctx.beginPath();
+    for (let gx = Math.ceil(vx1 / step) * step; gx <= vx2; gx += step) pathLine3([gx, vy1, 0], [gx, vy2, 0]);
+    for (let gy = Math.ceil(vy1 / step) * step; gy <= vy2; gy += step) pathLine3([vx1, gy, 0], [vx2, gy, 0]);
+    ctx.strokeStyle = isWood ? 'rgba(104,78,46,.12)' : 'rgba(68,96,102,.14)';
+    ctx.lineWidth = 1; ctx.stroke();
+    if (isWood) {
+      ctx.beginPath();
+      const seam = 1.5 * FPV_M;
+      for (let gy = Math.ceil(vy1 / seam) * seam; gy <= vy2; gy += seam) pathLine3([vx1, gy, 0], [vx2, gy, 0]);
+      ctx.strokeStyle = 'rgba(92,66,38,.08)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  });
+  // 地毯/地垫（纯装饰，不参与碰撞）
+  const rugs = mapId === 'apartment' ? [
+    [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.26)'],
+    [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.20)'],
+    [536, 42, 610, 92, '#8fa3ab', '#6e858e', 'rgba(255,255,255,.18)'],
+    [346, 334, 404, 366, '#a9b9bd', '#7f9399', 'rgba(255,255,255,.20)'],
+  ] : [];
+  rugs.forEach(([x1,y1,x2,y2,fill,border,line], ri) => {
+    const sp = projPoly([[x1,y1,1],[x2,y1,1],[x2,y2,1],[x1,y2,1]]);
+    if (sp) fillPoly(sp, fill, 1, border);
+    const sp2 = projPoly([[x1+5,y1+5,1.5],[x2-5,y1+5,1.5],[x2-5,y2-5,1.5],[x1+5,y2-5,1.5]]);
+    if (sp2) fillPoly(sp2, line, 1, null);
+    if (ri === 0) {
+      for (let yy = y1 + 22; yy < y2 - 8; yy += 26) {
+        ctx.beginPath(); pathLine3([x1+9, yy, 2], [x2-9, yy, 2]);
+        ctx.strokeStyle = 'rgba(255,248,236,.22)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+  });
+  // 家具在地板上的接触阴影（先铺在地板层）
+  FURNITURE.forEach(f => {
+    const sp = projPoly([[f.x1+5,f.y1+5,1],[f.x2+9,f.y1+5,1],[f.x2+9,f.y2+9,1],[f.x1+5,f.y2+9,1]]);
+    if (sp) fillPoly(sp, '#2b241a', 0.10, null);
+  });
 
-  // 收集盒体面（背面剔除）与角色立牌，按距离从远到近画
+  // 收集面片（背面剔除 + 距离排序）与角色立牌
   const faces = [];
+  const pushFace = (pts, fill, alpha, stroke, n, bias) => {
+    let cx = 0, cy = 0, cz = 0;
+    for (const p of pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
+    cx /= pts.length; cy /= pts.length; cz /= pts.length;
+    if (n && (n[0] * (camX - cx) + n[1] * (camY - cy) + n[2] * (camZ - cz)) <= 0) return false;
+    let depth = Math.hypot(cx - camX, cy - camY);
+    if (bias) depth += bias;
+    faces.push({ depth, pts, fill, alpha: alpha == null ? 1 : alpha, stroke: stroke || null });
+    return true;
+  };
   const addBox = (x1, y1, x2, y2, hPx, side, top, opts) => {
     opts = opts || {};
-    const z0 = 0, z1 = hPx;
+    const za = opts.z0 != null ? opts.z0 : 0;
+    const zb = opts.z1 != null ? opts.z1 : za + hPx;
+    if (zb <= za) return;
+    const bias = opts.bias || 0;
     const defs = [
-      { pts:[[x1,y2,z0],[x2,y2,z0],[x2,y2,z1],[x1,y2,z1]], n:[0,1,0], c:side, k:1.0 },
-      { pts:[[x1,y1,z0],[x1,y1,z1],[x2,y1,z1],[x2,y1,z0]], n:[0,-1,0], c:side, k:0.92 },
-      { pts:[[x2,y1,z0],[x2,y2,z0],[x2,y2,z1],[x2,y1,z1]], n:[1,0,0], c:side, k:0.86 },
-      { pts:[[x1,y1,z0],[x1,y1,z1],[x1,y2,z1],[x1,y2,z0]], n:[-1,0,0], c:side, k:0.82 },
-      { pts:[[x1,y1,z1],[x2,y1,z1],[x2,y2,z1],[x1,y2,z1]], n:[0,0,1], c:top || side, k:1.06 },
+      { pts:[[x1,y2,za],[x2,y2,za],[x2,y2,zb],[x1,y2,zb]], n:[0,1,0], c:side, k:1.0 },
+      { pts:[[x1,y1,za],[x2,y1,za],[x2,y1,zb],[x1,y1,zb]], n:[0,-1,0], c:side, k:0.92 },
+      { pts:[[x2,y1,za],[x2,y2,za],[x2,y2,zb],[x2,y1,zb]], n:[1,0,0], c:side, k:0.86 },
+      { pts:[[x1,y1,za],[x1,y2,za],[x1,y2,zb],[x1,y1,zb]], n:[-1,0,0], c:side, k:0.82 },
+      { pts:[[x1,y1,zb],[x2,y1,zb],[x2,y2,zb],[x1,y2,zb]], n:[0,0,1], c:top || side, k:1.06 },
     ];
+    if (opts.bottom) defs.push({ pts:[[x1,y1,za],[x2,y1,za],[x2,y2,za],[x1,y2,za]], n:[0,0,-1], c:side, k:0.72 });
     for (const fd of defs) {
-      let cx = 0, cy = 0, cz = 0;
-      for (const p of fd.pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
-      cx /= 4; cy /= 4; cz /= 4;
-      if (fd.n[0] * (camX - cx) + fd.n[1] * (camY - cy) + fd.n[2] * (camZ - cz) <= 0) continue;
-      faces.push({ depth:Math.hypot(cx - camX, cy - camY), pts:fd.pts, fill:fpvShade(fd.c, fd.k), alpha:opts.alpha == null ? 1 : opts.alpha, stroke:opts.stroke || null });
+      const ok = pushFace(fd.pts, fpvShade(fd.c, fd.k), opts.alpha, opts.stroke, fd.n, bias);
+      if (ok && opts.trim && fd.n[2] === 0) {
+        const p0 = fd.pts[0], p1 = fd.pts[1], p2 = fd.pts[2], p3 = fd.pts[3];
+        const bh = Math.min(10, (zb - za) * 0.13);
+        pushFace([p0, p1, [p1[0], p1[1], za + bh], [p0[0], p0[1], za + bh]], '#8b755c', 0.82, null, fd.n, bias - 0.05);
+        const th = Math.min(5, (zb - za) * 0.07);
+        pushFace([[p0[0], p0[1], zb - th], [p1[0], p1[1], zb - th], p2, p3], '#fffdf7', 0.65, null, fd.n, bias - 0.05);
+      }
     }
   };
-  // 墙体（solid 2.4m / frosted 2.2m / low 0.9m；门洞和开放通口不画实体）
+  // 贴合盒体表面的装饰面片（bias 略靠近镜头，保证画在所属表面之后）
+  const topQuad = (x1, y1, x2, y2, z, fill, alpha, stroke, bias) => pushFace([[x1,y1,z],[x2,y1,z],[x2,y2,z],[x1,y2,z]], fill, alpha, stroke, [0,0,1], bias == null ? -0.25 : bias);
+  const southQuad = (x1, x2, y, z0, z1, fill, alpha, stroke, bias) => pushFace([[x1,y,z0],[x2,y,z0],[x2,y,z1],[x1,y,z1]], fill, alpha, stroke, [0,1,0], bias == null ? -0.25 : bias);
+  const eastQuad = (x, y1, y2, z0, z1, fill, alpha, stroke, bias) => pushFace([[x,y1,z0],[x,y2,z0],[x,y2,z1],[x,y1,z1]], fill, alpha, stroke, [1,0,0], bias == null ? -0.25 : bias);
+  const faceCircleY = (cx, y, cz, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]); }
+    return pushFace(pts, fill, alpha, stroke, [0,1,0], bias == null ? -0.3 : bias);
+  };
+  const faceCircleX = (x, cy, cz, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([x, cy + Math.cos(a) * r, cz + Math.sin(a) * r]); }
+    return pushFace(pts, fill, alpha, stroke, [1,0,0], bias == null ? -0.3 : bias);
+  };
+  const faceCircleTop = (cx, cy, z, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, z]); }
+    return pushFace(pts, fill, alpha, stroke, [0,0,1], bias == null ? -0.35 : bias);
+  };
+  // 墙体（solid 2.4m / frosted 2.2m / low 0.9m；门洞加门套/门头，开放通口不画实体）
+  const DOOR_H = 2.06 * FPV_M;
+  const DOOR_WOOD = '#b3946c', DOOR_WOOD_TOP = '#d9bd94';
   WALLS.forEach(w => {
-    if (w.kind === 'door' || w.kind === 'open') return;
-    const wm = w.hM != null ? Number(w.hM) : (w.kind === 'solid' ? 2.4 : w.kind === 'frosted' ? 2.2 : w.kind === 'low' ? 0.9 : 0);
-    if (wm <= 0) return;
-    const t = w.kind === 'low' ? 7 : (w.kind === 'frosted' ? 5 : 10);
     const horiz = Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1);
+    const t = w.kind === 'low' ? 7 : (w.kind === 'frosted' ? 5 : 10);
     const xa = Math.min(w.x1, w.x2), xb = Math.max(w.x1, w.x2), ya = Math.min(w.y1, w.y2), yb = Math.max(w.y1, w.y2);
     const rx1 = horiz ? xa : xa - t / 2, rx2 = horiz ? xb : xa + t / 2;
     const ry1 = horiz ? ya - t / 2 : ya, ry2 = horiz ? ya + t / 2 : yb;
+    if (w.kind === 'open') return;
+    if (w.kind === 'door') {
+      const wallHm = w.hM != null ? Number(w.hM) : 2.4;
+      const wallTop = Math.max(DOOR_H + 8, wallHm * FPV_M);
+      const openH = Math.min(DOOR_H, wallTop - 8);
+      const jw = 5.2;
+      // 门头墙（门洞上方）
+      addBox(rx1, ry1, rx2, ry2, 0, WALL_STYLE[0], WALL_STYLE[2], { z0:openH, z1:wallTop, stroke:null, bottom:true });
+      // 两侧门套木柱
+      if (horiz) {
+        addBox(rx1 - 2, ry1 - 1.5, rx1 + jw, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+        addBox(rx2 - jw, ry1 - 1.5, rx2 + 2, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+      } else {
+        addBox(rx1 - 1.5, ry1 - 2, rx2 + 1.5, ry1 + jw, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+        addBox(rx1 - 1.5, ry2 - jw, rx2 + 1.5, ry2 + 2, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+      }
+      // 上部门套横梁
+      addBox(rx1 - 2, ry1 - 1.5, rx2 + 2, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:openH, z1:openH + 6, stroke:'rgba(95,72,45,.35)', bias:-0.15 });
+      return;
+    }
+    const wm = w.hM != null ? Number(w.hM) : (w.kind === 'solid' ? 2.4 : w.kind === 'frosted' ? 2.2 : w.kind === 'low' ? 0.9 : 0);
+    if (wm <= 0) return;
     const hpx = wm * FPV_M;
     const frosted = w.kind === 'frosted';
     const style = w.kind === 'low' ? LOW_STYLE : WALL_STYLE;
     const side = frosted ? '#bfe1e9' : style[0];
     const top = frosted ? '#d9eef3' : style[2];
-    const opts = { alpha: frosted ? 0.5 : 1, stroke: frosted ? '#7ea8b4' : 'rgba(120,105,85,.35)' };
-    if (horiz) { for (let x = rx1; x < rx2 - 0.5; x += 78) addBox(x, ry1, Math.min(rx2, x + 78), ry2, hpx, side, top, opts); }
-    else { for (let y = ry1; y < ry2 - 0.5; y += 78) addBox(rx1, y, rx2, Math.min(ry2, y + 78), hpx, side, top, opts); }
+    const opts = frosted
+      ? { alpha:0.48, stroke:'rgba(111,158,171,.65)' }
+      : { alpha:1, stroke:null, trim:true };
+    const addWallSeg = (ax1, ay1, ax2, ay2) => {
+      addBox(ax1, ay1, ax2, ay2, hpx, side, top, opts);
+      if (frosted) {
+        // 磨砂玻璃上下金属框
+        addBox(ax1, ay1, ax2, ay2, 0, '#8d9da2', '#bccbd0', { z0:0, z1:6, stroke:null, bias:-0.15 });
+        addBox(ax1, ay1, ax2, ay2, 0, '#8d9da2', '#bccbd0', { z0:hpx - 6, z1:hpx, stroke:null, bias:-0.15 });
+      }
+    };
+    if (horiz) { for (let x = rx1; x < rx2 - 0.5; x += 78) addWallSeg(x, ry1, Math.min(rx2, x + 78), ry2); }
+    else { for (let y = ry1; y < ry2 - 0.5; y += 78) addWallSeg(rx1, y, rx2, Math.min(ry2, y + 78)); }
   });
-  (mapBlocks || []).forEach(b => addBox(b.x1, b.y1, b.x2, b.y2, 2.4 * FPV_M, WALL_STYLE[0], WALL_STYLE[2], { stroke:'rgba(120,105,85,.35)' }));
-  // 家具盒体（按真实高度：高出眼高的挡视线，矮的可越过）
+  (mapBlocks || []).forEach(b => addBox(b.x1, b.y1, b.x2, b.y2, 2.4 * FPV_M, WALL_STYLE[0], WALL_STYLE[2], { stroke:'rgba(120,105,85,.28)', trim:true }));
+  // 家具：按类型画可辨识的分件造型 + 表面细节（真实高度；高出眼高的仍会挡视线）
+  const NAME_KIND = { '床':'bed', '沙发':'sofa', '茶几':'table', '餐桌':'table', '书桌':'desk', '电视柜':'shelf', '床头柜':'shelf', '料理台':'counter', '浴缸':'tub', '洗手台':'vanity', '洗衣机':'washer', '阳台椅':'chair', '吧台':'table' };
   FURNITURE.forEach(f => {
+    const kind = f.kind || NAME_KIND[f.name] || 'default';
+    const style = (KIND_STYLE[kind] || KIND_STYLE.default);
     const hm = f.hM != null ? Number(f.hM) : (f.occludes ? 2.0 : 1.0);
-    const style = (KIND_STYLE[f.kind || 'default'] || KIND_STYLE.default);
+    const H = hm * FPV_M;
+    const x1 = f.x1, y1 = f.y1, x2 = f.x2, y2 = f.y2;
+    const w = x2 - x1, d = y2 - y1, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
     let side = style[0], top = style[2];
     if (f.name === '吧台') { side = '#d4cfc5'; top = '#f1eee8'; }
-    addBox(f.x1, f.y1, f.x2, f.y2, hm * FPV_M, side, top, { stroke:'rgba(110,95,75,.3)' });
+
+    if (kind === 'bed') {
+      const baseH = H * 0.58;
+      addBox(x1, y1, x2, y2, 0, '#bba98f', '#cdbca3', { z0:0, z1:baseH, stroke:'rgba(95,78,58,.22)', bias:0.40 });
+      addBox(x1 + 4, y1 + 4, x2 - 4, y2 - 4, 0, '#e4d8c6', '#f4ecdf', { z0:baseH, z1:H, stroke:'rgba(120,105,85,.18)', bias:0.12 });
+      const dy1 = y1 + d * 0.38;
+      addBox(x1 + 5, dy1, x2 - 5, y2 - 4, 0, '#b77e5f', '#cf9978', { z0:H, z1:H + 5, stroke:'rgba(110,72,50,.20)', bias:-0.12 });
+      topQuad(x1 + 5, dy1, x2 - 5, dy1 + 11, H + 5.2, '#f0dfca', 0.95, null, -0.30);
+      addBox(x1 + 6, y2 - 34, x2 - 6, y2 - 8, 0, '#9c6a55', '#b47d66', { z0:H + 5, z1:H + 7, stroke:null, bias:-0.25 });
+      const pw = (w - 16) / 2;
+      for (let i = 0; i < 2; i++) {
+        const px = x1 + 5 + i * (pw + 6);
+        addBox(px, y1 + 8, px + pw, y1 + 30, 0, '#efe7d8', '#fffaf1', { z0:H, z1:H + 11, stroke:'rgba(120,105,85,.20)', bias:-0.10 });
+        topQuad(px + 2, y1 + 10, px + pw - 2, y1 + 16, H + 11.2, '#ffffff', 0.5, null, -0.32);
+      }
+      addBox(x1, y1 - 5, x2, y1 + 2, 0, '#9d7c59', '#b79570', { z0:0, z1:H + 32, stroke:'rgba(88,68,48,.28)', bias:0.55 });
+    } else if (kind === 'sofa') {
+      const seatH = H * 0.52, backTop = H + 20, armTop = H * 0.82, bs = Math.min(16, w * 0.24);
+      addBox(x1, y1, x2 - bs * 0.4, y2, 0, '#b9b2a6', '#c6bfb3', { z0:0, z1:seatH, stroke:'rgba(95,85,70,.22)', bias:0.32 });
+      addBox(x2 - bs, y1, x2, y2, 0, '#b2ab9f', '#d7d1c6', { z0:seatH - 2, z1:backTop, stroke:'rgba(95,85,70,.22)', bias:0.18 });
+      addBox(x1, y1, x2 - bs + 1, y1 + 9, 0, '#beb7ab', '#ded8cd', { z0:seatH - 2, z1:armTop, stroke:'rgba(95,85,70,.22)', bias:0.12 });
+      addBox(x1, y2 - 9, x2 - bs + 1, y2, 0, '#beb7ab', '#ded8cd', { z0:seatH - 2, z1:armTop, stroke:'rgba(95,85,70,.22)', bias:0.12 });
+      const sy1 = y1 + 10, sy2 = y2 - 10, midY = (sy1 + sy2) / 2;
+      topQuad(x1 + 2, sy1, x2 - bs + 1, midY - 1.5, seatH + 3, '#d9d3c8', 1, 'rgba(105,95,80,.24)', -0.26);
+      topQuad(x1 + 2, midY + 1.5, x2 - bs + 1, sy2, seatH + 3, '#d9d3c8', 1, 'rgba(105,95,80,.24)', -0.26);
+      // 靠背分块
+      pushFace([[x2 - bs, midY, seatH + 3], [x2 - bs, midY, backTop - 4], [x2 - bs, y1 + 8, backTop - 4], [x2 - bs, y1 + 8, seatH + 3]], '#d0cabf', 0.72, null, [-1,0,0], -0.22);
+      pushFace([[x2 - bs, y2 - 8, seatH + 3], [x2 - bs, y2 - 8, backTop - 4], [x2 - bs, midY, backTop - 4], [x2 - bs, midY, seatH + 3]], '#d0cabf', 0.72, null, [-1,0,0], -0.22);
+      // 抱枕
+      addBox(x1 + 8, y1 + 15, x1 + 26, y1 + 31, 0, '#c98f6d', '#dba885', { z0:seatH + 3, z1:seatH + 20, stroke:'rgba(120,80,55,.25)', bias:-0.08 });
+      if (d > 80) addBox(x1 + 8, y2 - 36, x1 + 28, y2 - 18, 0, '#8fa8a2', '#a9c0ba', { z0:seatH + 3, z1:seatH + 19, stroke:'rgba(70,95,90,.25)', bias:-0.08 });
+    } else if (kind === 'table') {
+      if (f.name === '吧台') {
+        const topH = Math.max(5, H * 0.08), baseH = H - topH;
+        addBox(x1 + 6, y1 + 3, x2 - 3, y2 - 2, 0, '#a98862', '#b99974', { z0:0, z1:baseH, stroke:'rgba(85,65,45,.24)', bias:0.28 });
+        addBox(x1, y1, x2, y2, 0, '#e3ded4', '#f8f5ef', { z0:baseH, z1:H, stroke:'rgba(110,100,85,.30)', bias:-0.06 });
+        for (let i = 1; i < 4; i++) {
+          const sx = x1 + w * i / 4;
+          southQuad(sx - 0.8, sx + 0.8, y2 - 1.6, 4, baseH - 6, 'rgba(80,62,42,.52)', 1, null, -0.30);
+        }
+        for (let i = 0; i < 3; i++) faceCircleTop(x1 + 28 + i * 38, y1 + 13, H + 0.6, 6.5, '#d5cfc3', 'rgba(150,140,125,.6)', 1, -0.40);
+        southQuad(x1 + 1, x2 - 1, y2 + 0.2, H - 4, H - 3, 'rgba(150,140,125,.5)', 1, null, -0.35);
+      } else {
+        const topH = Math.max(5, H * 0.10), legH = H - topH, lw = 7;
+        [[x1, y1], [x2 - lw, y1], [x1, y2 - lw], [x2 - lw, y2 - lw]].forEach(([lx, ly]) => {
+          addBox(lx, ly, lx + lw, ly + lw, 0, '#987754', '#ad8a63', { z0:0, z1:legH, stroke:'rgba(80,60,42,.28)', bias:0.42 });
+        });
+        addBox(x1, y1, x2, y2, 0, '#c3a277', '#e2caa4', { z0:legH, z1:H, stroke:'rgba(115,86,52,.34)', bias:-0.06 });
+        southQuad(x1 + 2, x2 - 2, y2 + 0.2, legH + 1, legH + 3, 'rgba(120,90,55,.32)', 1, null, -0.35);
+        if (f.name === '餐桌') {
+          faceCircleTop(cx, cy, H + 0.7, Math.min(16, w * 0.22), '#f5f0e5', 'rgba(160,145,120,.6)', 1, -0.40);
+          faceCircleTop(x1 + 16, cy, H + 0.7, 8, '#faf7f0', 'rgba(160,145,120,.6)', 1, -0.40);
+          faceCircleTop(x2 - 16, cy, H + 0.7, 8, '#faf7f0', 'rgba(160,145,120,.6)', 1, -0.40);
+        } else {
+          addBox(x1 + 14, y1 + 14, x1 + 40, y1 + 32, 0, '#7f9994', '#dfe8e4', { z0:H, z1:H + 4, stroke:'rgba(70,95,90,.25)', bias:-0.14 });
+          faceCircleTop(x2 - 14, y2 - 15, H + 0.7, 5, '#f1ece3', 'rgba(160,150,135,.6)', 1, -0.40);
+          faceCircleTop(x2 - 14, y2 - 15, H + 0.9, 2.8, '#7b4d34', null, 1, -0.45);
+        }
+      }
+    } else if (kind === 'desk') {
+      const topH = Math.max(5, H * 0.12), legH = H - topH, lw = 7;
+      addBox(x1 + 3, y1 + 4, x1 + 3 + lw, y2 - 4, 0, '#8f9094', '#b1b3b7', { z0:0, z1:legH, stroke:'rgba(50,55,60,.25)', bias:0.40 });
+      addBox(x2 - 3 - lw, y1 + 4, x2 - 3, y2 - 4, 0, '#8f9094', '#b1b3b7', { z0:0, z1:legH, stroke:'rgba(50,55,60,.25)', bias:0.40 });
+      addBox(x1, y1, x2, y2, 0, '#bd9d73', '#e0c69e', { z0:legH, z1:H, stroke:'rgba(110,82,50,.34)', bias:-0.06 });
+      // 键盘 / 鼠标垫 / 鼠标
+      topQuad(x1 + 12, y1 + 14, x1 + 54, y1 + 44, H + 0.5, '#2d3236', 1, 'rgba(20,24,27,.6)', -0.34);
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) topQuad(x1 + 15 + c * 6.2, y1 + 18 + r * 8, x1 + 19.5 + c * 6.2, y1 + 23.5 + r * 8, H + 0.8, 'rgba(190,196,201,.45)', 1, null, -0.38);
+      topQuad(x1 + 60, y1 + 22, x1 + 76, y1 + 42, H + 0.5, '#3d5a66', 1, 'rgba(25,40,50,.5)', -0.34);
+      faceCircleTop(x1 + 68, y1 + 32, H + 1.0, 4.5, '#cfd4d8', 'rgba(60,70,80,.5)', 1, -0.42);
+      // 桌面抽屉柜
+      addBox(x2 - 28, y1 + 8, x2 - 4, y2 - 8, 0, '#a68660', '#c2a37b', { z0:0, z1:legH, stroke:'rgba(85,65,45,.26)', bias:0.28 });
+    } else if (kind === 'chair') {
+      const seatZ = H * 0.48;
+      addBox(cx - 6, cy - 6, cx + 6, cy + 6, 0, '#585d63', '#6f757c', { z0:0, z1:seatZ - 4, stroke:'rgba(30,35,40,.3)', bias:0.30 });
+      addBox(x1 + 8, y1 + 5, x2 - 2, y2 - 5, 0, '#787d85', '#969ca5', { z0:seatZ - 4, z1:seatZ, stroke:'rgba(35,40,45,.3)', bias:0.12 });
+      addBox(x1 + 2, y1 + 5, x1 + 9, y2 - 5, 0, '#777c84', '#9aa0a8', { z0:seatZ - 2, z1:H + 18, stroke:'rgba(35,40,45,.3)', bias:0.22 });
+      addBox(x1 + 10, y1 + 4, x1 + 15, y2 - 4, 0, '#646a71', '#858b93', { z0:seatZ + 12, z1:seatZ + 18, stroke:'rgba(35,40,45,.3)', bias:0.05 });
+      addBox(x1 + 14, cy - 3, x2 - 10, cy + 3, 0, '#4f545a', '#676d74', { z0:0, z1:5, stroke:'rgba(30,35,40,.3)', bias:0.40 });
+    } else if (kind === 'fridge') {
+      addBox(x1, y1, x2, y2, 0, '#b6bdc2', '#e4e8eb', { z0:0, z1:H, stroke:'rgba(95,102,108,.35)', bias:0.15 });
+      const seam = H * 0.62;
+      southQuad(x1 + 2, x2 - 2, y2 + 0.4, seam - 1.3, seam + 1.3, '#778085', 0.95, null, -0.30);
+      eastQuad(x2 + 0.4, y1 + 2, y2 - 2, seam - 1.3, seam + 1.3, '#6b7479', 0.95, null, -0.30);
+      const hSouth = southQuad(x2 - 15, x2 - 11, y2 + 0.5, seam + 5, seam + 28, '#5f686d', 1, null, -0.35);
+      if (hSouth) {
+        southQuad(x2 - 15, x2 - 11, y2 + 0.5, seam - 28, seam - 5, '#5f686d', 1, null, -0.35);
+      } else {
+        eastQuad(x2 + 0.5, y1 + 10, y1 + 14, seam + 5, seam + 28, '#565f64', 1, null, -0.35);
+        eastQuad(x2 + 0.5, y1 + 10, y1 + 14, seam - 28, seam - 5, '#565f64', 1, null, -0.35);
+      }
+      southQuad(x1 + 14, x1 + 23, y2 + 0.5, H * 0.46, H * 0.46 + 9, '#d59a7f', 0.95, null, -0.35);
+      southQuad(x1 + 28, x1 + 36, y2 + 0.5, H * 0.52, H * 0.52 + 8, '#8fae9d', 0.95, null, -0.35);
+    } else if (kind === 'wardrobe') {
+      addBox(x1, y1, x2, y2, 0, '#b08e67', '#d1b287', { z0:0, z1:H, stroke:'rgba(85,62,38,.35)', bias:0.15 });
+      for (let i = 1; i <= 2; i++) {
+        const sx = x1 + w * i / 3;
+        southQuad(sx - 0.9, sx + 0.9, y2 + 0.4, 3, H - 4, 'rgba(70,50,30,.55)', 1, null, -0.30);
+        southQuad(sx - 6.5, sx - 3.5, y2 + 0.5, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+        const sy = y1 + d * i / 3;
+        eastQuad(x2 + 0.4, sy - 0.9, sy + 0.9, 3, H - 4, 'rgba(70,50,30,.42)', 1, null, -0.30);
+        eastQuad(x2 + 0.5, sy - 10, sy - 7, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+        eastQuad(x2 + 0.5, sy + 7, sy + 10, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+      }
+      southQuad(x1 + 3, x2 - 3, y2 + 0.4, H - 9, H - 4, 'rgba(255,248,235,.3)', 1, null, -0.35);
+    } else if (kind === 'shelf') {
+      addBox(x1, y1, x2, y2, 0, '#c1a37c', '#e0c8a4', { z0:0, z1:H, stroke:'rgba(88,66,42,.30)', bias:0.18 });
+      const rows = H >= 96 ? 4 : 3;
+      for (let i = 1; i <= rows; i++) {
+        const zz = 4 + (H - 8) * i / (rows + 1);
+        southQuad(x1 + 3, x2 - 3, y2 + 0.4, zz - 1, zz + 1, 'rgba(80,58,36,.42)', 1, null, -0.30);
+        eastQuad(x2 + 0.4, y1 + 3, y2 - 3, zz - 1, zz + 1, 'rgba(80,58,36,.34)', 1, null, -0.30);
+      }
+      const pw = Math.max(10, w * 0.22), pd = Math.max(8, d * 0.38);
+      [[x1 + 5, y1 + 4, '#b98963'], [x1 + 5 + pw + 5, y1 + 4, '#d8c9ae'], [x1 + 5 + (pw + 5) * 2, y1 + 4, '#8d9b95']].forEach(([bx, by, col]) => {
+        if (bx + pw > x2 - 3) return;
+        addBox(bx, by, bx + pw, by + pd, 0, col, fpvShade(col, 1.18), { z0:H, z1:H + 9, stroke:'rgba(70,55,40,.3)', bias:-0.10 });
+      });
+    } else if (kind === 'counter') {
+      const topH = Math.max(5, H * 0.09), baseH = H - topH;
+      addBox(x1, y1, x2, y2, 0, '#d6d3cb', '#eceae4', { z0:0, z1:baseH, stroke:'rgba(100,95,85,.25)', bias:0.30 });
+      addBox(x1 - 1, y1 - 1, x2 + 1, y2 + 1, 0, '#ece8de', '#fbf9f4', { z0:baseH, z1:H, stroke:'rgba(105,98,88,.30)', bias:-0.05 });
+      for (let i = 1; i < 5; i++) {
+        const sx = x1 + w * i / 5;
+        southQuad(sx - 0.7, sx + 0.7, y2 + 0.4, 3, baseH - 3, 'rgba(92,86,78,.48)', 1, null, -0.30);
+      }
+      // 台面：水槽（左）+ 灶台（右）
+      const sinkX1 = x1 + 10, sinkX2 = Math.min(x1 + 46, x1 + w * 0.28);
+      topQuad(sinkX1, y1 + 8, sinkX2, y2 - 8, H + 0.4, '#b4c5ca', 1, 'rgba(115,135,140,.65)', -0.30);
+      topQuad(sinkX1 + 4, y1 + 12, sinkX2 - 4, y2 - 12, H + 0.7, '#d6e7eb', 1, 'rgba(135,160,165,.55)', -0.38);
+      addBox(sinkX1 + 4, y1 + 6, sinkX1 + 8, y1 + 10, 0, '#879499', '#aab6ba', { z0:H, z1:H + 15, stroke:'rgba(70,80,85,.3)', bias:-0.22 });
+      addBox(sinkX1 + 4, y1 + 7, sinkX1 + 24, y1 + 10, 0, '#879499', '#aab6ba', { z0:H + 12, z1:H + 15, stroke:'rgba(70,80,85,.3)', bias:-0.26 });
+      const stX1 = Math.max(sinkX2 + 8, x2 - 52), stX2 = x2 - 10;
+      if (stX2 > stX1 + 12) {
+        topQuad(stX1, y1 + 8, stX2, y2 - 8, H + 0.4, '#3f4549', 1, 'rgba(25,28,31,.7)', -0.30);
+        [[stX1 + 10, y1 + 16], [stX2 - 10, y1 + 16], [stX1 + 10, y2 - 16], [stX2 - 10, y2 - 16]].forEach(([bx, by]) => {
+          faceCircleTop(bx, by, H + 0.9, 5.2, '#5f676c', 'rgba(20,22,24,.7)', 1, -0.40);
+          faceCircleTop(bx, by, H + 1.1, 2.4, '#2c3033', null, 1, -0.45);
+        });
+        addBox(stX1 + 3, (y1 + y2) / 2 - 7, stX1 + 17, (y1 + y2) / 2 + 7, 0, '#8a6f5a', '#a4866d', { z0:H + 1, z1:H + 12, stroke:'rgba(60,45,35,.35)', bias:-0.16 });
+      }
+      for (let i = 0; i < 5; i++) {
+        const hx = x1 + w * (i + 0.5) / 5;
+        southQuad(hx - 5, hx + 5, y2 + 0.5, baseH - 17, baseH - 14, '#858179', 1, null, -0.35);
+      }
+    } else if (kind === 'screen') {
+      const deskTop = 0.70 * FPV_M;
+      const panelBottom = Math.max(deskTop + 8, H * 0.58), panelTop = H;
+      addBox(cx - 4, cy - 12, cx + 10, cy + 12, 0, '#3a4046', '#4d555c', { z0:deskTop, z1:panelBottom, stroke:'rgba(20,24,28,.35)', bias:0.20 });
+      addBox(x1 - 4, cy - 4, x1 + 6, cy + 4, 0, '#424950', '#565e66', { z0:panelBottom - 6, z1:panelBottom + 10, stroke:'rgba(20,24,28,.35)', bias:0.05 });
+      addBox(x1, y1, x2, y2, 0, '#2d3338', '#464e56', { z0:panelBottom, z1:panelTop, stroke:'rgba(22,26,30,.5)', bias:0.0 });
+      // 发光屏幕面（朝房间内侧 -x）
+      pushFace([[x1 - 0.6, y1 + 5, panelBottom + 5], [x1 - 0.6, y2 - 5, panelBottom + 5], [x1 - 0.6, y2 - 5, panelTop - 5], [x1 - 0.6, y1 + 5, panelTop - 5]], '#9ccbd8', 0.95, 'rgba(55,80,92,.65)', [-1,0,0], -0.32);
+      pushFace([[x1 - 0.8, y1 + 9, panelBottom + 9], [x1 - 0.8, y2 - 9, panelBottom + 9], [x1 - 0.8, y2 - 9, panelBottom + 22], [x1 - 0.8, y1 + 9, panelBottom + 22]], 'rgba(230,247,251,.55)', 1, null, [-1,0,0], -0.38);
+    } else if (kind === 'toilet') {
+      addBox(x1 + 4, y1 + 2, x2 - 4, y1 + 18, 0, '#e2e8e7', '#f7faf9', { z0:0, z1:H + 8, stroke:'rgba(120,130,130,.28)', bias:0.25 });
+      addBox(x1 + 6, y1 + 18, x2 - 6, y2 - 4, 0, '#dbe2e1', '#eef4f3', { z0:0, z1:H * 0.60, stroke:'rgba(120,130,130,.25)', bias:0.15 });
+      addBox(x1 + 5, y1 + 20, x2 - 5, y2 - 2, 0, '#e9efee', '#ffffff', { z0:H * 0.60, z1:H, stroke:'rgba(125,136,136,.28)', bias:-0.03 });
+      topQuad(x1 + 13, y1 + 27, x2 - 13, y2 - 10, H + 0.5, '#e1ebeb', 1, 'rgba(155,170,170,.6)', -0.30);
+      faceCircleTop(cx, y1 + 10, H + 8.5, 3.2, '#c8d3d3', 'rgba(140,150,150,.5)', 1, -0.40);
+    } else if (kind === 'tub') {
+      addBox(x1, y1, x2, y2, 0, '#d6e4e8', '#f3fafb', { z0:0, z1:H, stroke:'rgba(120,145,150,.35)', bias:0.12 });
+      topQuad(x1 + 6, y1 + 6, x2 - 6, y2 - 6, H + 0.6, '#f8fcfc', 1, 'rgba(140,170,178,.45)', -0.22);
+      topQuad(x1 + 12, y1 + 12, x2 - 12, y2 - 12, H + 0.9, '#b7d9e3', 0.95, 'rgba(115,150,160,.6)', -0.32);
+      for (let i = 0; i < 3; i++) {
+        const yy = y1 + 28 + i * Math.max(14, (d - 56) / 3);
+        topQuad(x1 + 20, yy, x2 - 20, yy + 3.5, H + 1.1, 'rgba(255,255,255,.34)', 1, null, -0.38);
+      }
+      faceCircleTop(x1 + 26, y1 + 26, H + 1.2, 4, '#8aa7af', 'rgba(70,95,102,.6)', 1, -0.42);
+      const fy = y2 - 14;
+      addBox(x2 - 12, fy - 3, x2 - 8, fy + 3, 0, '#88969b', '#aab6bb', { z0:H, z1:H + 22, stroke:'rgba(65,75,80,.35)', bias:-0.20 });
+      addBox(x2 - 22, fy - 2, x2 - 8, fy + 2, 0, '#88969b', '#aab6bb', { z0:H + 18, z1:H + 22, stroke:'rgba(65,75,80,.35)', bias:-0.25 });
+    } else if (kind === 'vanity') {
+      const topH = Math.max(5, H * 0.10), baseH = H - topH;
+      addBox(x1, y1, x2, y2, 0, '#d1d8d8', '#e8eded', { z0:0, z1:baseH, stroke:'rgba(105,115,115,.25)', bias:0.28 });
+      addBox(x1 - 1, y1 - 1, x2 + 1, y2 + 1, 0, '#e8edec', '#fafcfc', { z0:baseH, z1:H, stroke:'rgba(105,115,115,.30)', bias:-0.05 });
+      topQuad(cx - 17, y1 + 10, cx + 17, y1 + 42, H + 0.5, '#bfd3d8', 1, 'rgba(125,150,156,.6)', -0.30);
+      topQuad(cx - 13, y1 + 14, cx + 13, y1 + 38, H + 0.8, '#e3f0f3', 1, 'rgba(150,170,175,.55)', -0.38);
+      addBox(cx - 2, y1 + 5, cx + 2, y1 + 9, 0, '#859399', '#a8b4b9', { z0:H, z1:H + 14, stroke:'rgba(65,75,80,.3)', bias:-0.22 });
+      addBox(cx - 2, y1 + 6, cx + 12, y1 + 9, 0, '#859399', '#a8b4b9', { z0:H + 11, z1:H + 14, stroke:'rgba(65,75,80,.3)', bias:-0.26 });
+      addBox(x2 - 18, y1 + 10, x2 - 11, y1 + 17, 0, '#c99b94', '#dbb0aa', { z0:H, z1:H + 13, stroke:'rgba(110,70,65,.3)', bias:-0.10 });
+      addBox(x2 - 29, y1 + 12, x2 - 23, y1 + 18, 0, '#9db59d', '#b5cbb5', { z0:H, z1:H + 10, stroke:'rgba(65,95,70,.3)', bias:-0.10 });
+      southQuad(cx - 0.8, cx + 0.8, y2 + 0.4, 3, baseH - 3, 'rgba(95,105,105,.42)', 1, null, -0.30);
+    } else if (kind === 'washer') {
+      addBox(x1, y1, x2, y2, 0, '#d4dcdc', '#eef3f3', { z0:0, z1:H, stroke:'rgba(105,118,118,.30)', bias:0.15 });
+      const dz = H * 0.50, dr = Math.min(w, H) * 0.27;
+      const drewFront = faceCircleY(cx, y2 + 0.4, dz, dr, '#6e8086', 'rgba(45,58,63,.7)', 1, -0.30);
+      if (drewFront) {
+        faceCircleY(cx, y2 + 0.6, dz, dr * 0.72, '#a9c9d1', 'rgba(70,95,103,.55)', 0.95, -0.36);
+        faceCircleY(cx - dr * 0.25, y2 + 0.7, dz + dr * 0.25, dr * 0.22, 'rgba(235,250,253,.55)', null, 1, -0.42);
+        southQuad(x1 + 5, x2 - 5, y2 + 0.5, H - 15, H - 7, '#bfc8c8', 0.95, 'rgba(95,105,105,.4)', -0.32);
+        faceCircleY(x2 - 12, y2 + 0.7, H - 11, 3.2, '#7f8e93', 'rgba(50,60,65,.6)', 1, -0.42);
+      } else {
+        faceCircleX(x2 + 0.4, cy, dz, dr, '#6e8086', 'rgba(45,58,63,.7)', 1, -0.30);
+        faceCircleX(x2 + 0.6, cy, dz, dr * 0.72, '#a9c9d1', 'rgba(70,95,103,.55)', 0.95, -0.36);
+        eastQuad(x2 + 0.5, y1 + 5, y2 - 5, H - 15, H - 7, '#bfc8c8', 0.95, 'rgba(95,105,105,.4)', -0.32);
+      }
+    } else {
+      addBox(x1, y1, x2, y2, H, side, top, { stroke:'rgba(110,95,75,.30)' });
+    }
   });
 
   // 角色立牌
@@ -936,15 +1406,21 @@ function drawFirstPerson() {
     if (sp) fillPoly(sp, it.fill, it.alpha, it.stroke);
   }
 
+  // 轻微暗角，增加空间纵深
+  const vg = ctx.createRadialGradient(W * 0.5, H * 0.46, H * 0.22, W * 0.5, H * 0.5, W * 0.75);
+  vg.addColorStop(0, 'rgba(32,26,20,0)');
+  vg.addColorStop(1, 'rgba(32,26,20,.22)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+
   // HUD：准星 + 参数
   ctx.save();
   ctx.strokeStyle = 'rgba(255,253,249,.65)'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.moveTo(W / 2 - 6, H / 2); ctx.lineTo(W / 2 + 6, H / 2); ctx.moveTo(W / 2, H / 2 - 6); ctx.lineTo(W / 2, H / 2 + 6); ctx.stroke();
   ctx.fillStyle = 'rgba(43,40,35,.62)';
-  ctx.fillRect(6, H - 22, 246, 17);
+  ctx.fillRect(6, H - 22, 252, 17);
   ctx.fillStyle = 'rgba(255,253,249,.92)';
   ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('眼高 ' + eyeH.toFixed(2) + 'm · FOV ' + Math.round(fov * 180 / Math.PI) + '° · ' + (FURNITURE.length ? '真实高度透视' : ''), 11, H - 10);
+  ctx.fillText('眼高 ' + eyeH.toFixed(2) + 'm · FOV ' + Math.round(fov * 180 / Math.PI) + '° · ' + (FURNITURE.length ? '材质细节 · 真实高度' : ''), 11, H - 10);
   ctx.restore();
 }
 /* ---------------- 感知预览（本地与注入同源） ---------------- */
@@ -1434,6 +1910,8 @@ const WALK_KEYS = {
   KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
 };
 const walk = { held:new Set(), active:false, raf:0, lastT:0, lastRender:0, dirty:false, touched:false, run:false, targetFacing:null };
+// 桌面 60fps；触屏/手机 30fps，给精细绘制留余量
+const WALK_RENDER_MS = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 34 : 15;
 const normDeg = (a) => ((Number(a) || 0) % 360 + 360) % 360;
 const angDiff = (target, cur) => ((target - cur + 540) % 360) - 180;
 // 平滑转身：朝目标角度取最短弧，指数缓动收尾 + 最大角速度限制（默认 240°/s），不再瞬间弹视角
@@ -1529,10 +2007,10 @@ function walkFrame(now) {
       if (Math.abs(angDiff(walk.targetFacing, me.facing)) <= 0.2) { me.facing = normDeg(walk.targetFacing); walk.targetFacing = null; }
     }
     if (walk.targetFacing == null) {
-      if (changed && now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
+      if (changed && now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
       stopWalk(true); return;
     }
-    if (now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
+    if (now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
     walk.raf = requestAnimationFrame(walkFrame);
     return;
   }
@@ -1550,7 +2028,7 @@ function walkFrame(now) {
   const beforeF = normDeg(me.facing);
   stepFacing(me, targetDeg, dt);
   if (Math.abs(angDiff(me.facing, beforeF)) > 0.001) { walk.dirty = true; changed = true; }
-  if (changed && now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
+  if (changed && now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
   walk.raf = requestAnimationFrame(walkFrame);
 }
 window.addEventListener('keydown', (e) => {
