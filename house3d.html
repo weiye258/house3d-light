@@ -130,7 +130,7 @@ const EMBED = QS.get('embed') === '1';
 const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
 const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
 const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
-const ASSET_V = QS.get('v') || '1.54';
+const ASSET_V = QS.get('v') || '1.55';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
 if (EMBED_ROAM) document.body.classList.add('embed-roam');
@@ -432,6 +432,22 @@ function updateFps(dt) {
   applyFpCamera();
 }
 
+/* 嵌入漫游：把“我”在 3D 里的位置/朝向回传父页，父页换算回地图坐标并写入场景存档 */
+let playerReportSig = '';
+let playerReportAt = 0;
+function reportPlayer(force) {
+  if (!EMBED_ROAM || !loaded || !roamInit) return;
+  const now = performance.now();
+  const sig = fp.x.toFixed(3) + ',' + fp.z.toFixed(3) + ',' + fp.yaw.toFixed(3);
+  if (sig === playerReportSig) return;
+  if (!force && now - playerReportAt < 120) return;
+  playerReportSig = sig;
+  playerReportAt = now;
+  try {
+    window.parent.postMessage({ source: 'house3d', type: 'h3d:player', x: fp.x, z: fp.z, yaw: fp.yaw }, '*');
+  } catch (_) {}
+}
+
 /* ---------- 指针 / 触摸交互 ---------- */
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -568,8 +584,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && loaded && !EMBED) setMode(mode === 'fps' ? 'orbit' : 'fps');
   if (e.code === 'Escape' && mode === 'fps' && !pointerLocked) { /* 保留：Esc 只释放鼠标 */ }
 });
-window.addEventListener('keyup', (e) => { keys.delete(e.code); if (!keys.size) lastKeyAt = 0; });
-function clearInputState() { keys.clear(); padKeys.clear(); dragging = false; activePointers.clear(); lastKeyAt = 0; }
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (!keys.size) { lastKeyAt = 0; reportPlayer(true); } });
+function clearInputState() { keys.clear(); padKeys.clear(); dragging = false; activePointers.clear(); lastKeyAt = 0; reportPlayer(true); }
 window.addEventListener('blur', clearInputState);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInputState(); });
 window.addEventListener('pagehide', clearInputState);
@@ -578,7 +594,7 @@ window.addEventListener('pagehide', clearInputState);
 document.querySelectorAll('#pad button[data-dir]').forEach((btn) => {
   const dir = btn.dataset.dir;
   const on = (e) => { e.preventDefault(); padKeys.add('pad-' + dir); try { btn.setPointerCapture(e.pointerId); } catch (_) {} };
-  const off = (e) => { e.preventDefault(); padKeys.delete('pad-' + dir); try { btn.releasePointerCapture(e.pointerId); } catch (_) {} };
+  const off = (e) => { e.preventDefault(); padKeys.delete('pad-' + dir); try { btn.releasePointerCapture(e.pointerId); } catch (_) {} reportPlayer(true); };
   btn.addEventListener('pointerdown', on);
   btn.addEventListener('pointerup', off);
   btn.addEventListener('pointercancel', off);
@@ -767,7 +783,7 @@ let debugTick = 0;
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (loaded) {
-    if (mode === 'fps') updateFps(dt);
+    if (mode === 'fps') { updateFps(dt); reportPlayer(false); }
     // 防止 keyup 丢失（切焦点/锁鼠标）导致某个方向键卡住、角色一直自己走
     if (keys.size && lastKeyAt && performance.now() - lastKeyAt > 1800) keys.clear();
     updateBillboardDirs();

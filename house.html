@@ -213,7 +213,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.54';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.55';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -912,6 +912,31 @@ function yaw3dForFacing(facing) {
   // 物理朝向 (cos f, sin f) = 3D 水平朝向 (dx, dz)；相机 forward = (-sin yaw, -cos yaw)
   return Math.atan2(-Math.cos(f), -Math.sin(f));
 }
+// 3D 漫游回传：3D 世界坐标/相机 yaw → 地图坐标/物理朝向（上面两个公式的逆变换）
+function from3dWorld(x, z) {
+  return { x: Number(x) * APT3D_M + APT3D_CX, y: Number(z) * APT3D_M + APT3D_CY };
+}
+function facingForYaw3d(yaw) {
+  const a = Math.atan2(-Math.cos(yaw), -Math.sin(yaw)) * 180 / Math.PI;
+  return ((a % 360) + 360) % 360;
+}
+function apply3dPlayerPos(d) {
+  if (!isApt3dMap() || !state || !Array.isArray(state.actors)) return;
+  const own = state.actors.find(a => a.id === 'a1' || a.name === '我' || a.name === 'aser')
+    || state.actors.find(a => a.id === viewerId) || state.actors[0];
+  if (!own) return;
+  const p = from3dWorld(Number(d.x) || 0, Number(d.z) || 0);
+  const bb = mapBounds || [30, 30, 970, 590];
+  const x = Math.round(Math.max(bb[0] + 4, Math.min(bb[2] - 4, p.x)));
+  const y = Math.round(Math.max(bb[1] + 4, Math.min(bb[3] - 4, p.y)));
+  const facing = Math.round(facingForYaw3d(Number(d.yaw) || 0)) % 360;
+  const room = roomAt(x, y);
+  if (own.x === x && own.y === y && own.facing === facing && own.room === room) return;
+  own.x = x; own.y = y; own.facing = facing; own.room = room;
+  // 静默写存档：不让主页面把 init 回推给副屏（否则漫游中会反复重绘/重建 3D 小人，掉帧）
+  try { send('state', { viewerName: own.name, silent: true }); } catch (e) {}
+  try { $('snapshot').value = snapshotText(); } catch (e) {}
+}
 function isApt3dMap() { return mapId === 'apartment' || mapId === 'apartment3d'; }
 function ensure3dFrame(which) {
   if (which !== 'map') return;
@@ -996,6 +1021,9 @@ window.addEventListener('message', (e) => {
     }
   } else if (d.type === 'h3d:select' && d.id) {
     if (state.actors.some(a => a.id === d.id)) selectActor(d.id);
+  } else if (d.type === 'h3d:player') {
+    const mf = $('map3d-frame');
+    if (mf && e.source === mf.contentWindow) apply3dPlayerPos(d);
   }
 });
 if ($('btn-map3d')) $('btn-map3d').addEventListener('click', () => {
@@ -2210,6 +2238,13 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => { if (walk.held.size || walk.active) stopWalk(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (walk.held.size || walk.active)) stopWalk(true); });
+// 关窗/刷新瞬间兜底：把当前场景状态（含 3D 漫游已回传的位置/朝向）再写给主页面落盘
+window.addEventListener('pagehide', () => {
+  try {
+    if (!parentTarget() || !state || !Array.isArray(state.actors)) return;
+    send('state', { viewerName: (state.actors.find(a => a.id === viewerId) || {}).name, silent: true });
+  } catch (e) {}
+});
 // 焦点回到副屏页面上时，通知 3D iframe 松开可能丢失 keyup/pointerup 的按键，防止角色一直自己走
 function release3dInput() {
   try { const mf = $('map3d-frame'); if (mf && mf.contentWindow) mf.contentWindow.postMessage({ source:'house-state', type:'h3d:release' }, location.origin); } catch (e) {}

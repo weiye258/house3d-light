@@ -4,7 +4,7 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.54';
+const VERSION = '1.55';
 const MANIFEST_VERSION = '1.54.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
@@ -62,6 +62,15 @@ function store(ctx) {
 let saveRunning = false;
 let saveQueuedCtx = null;
 let saveWaiters = [];
+let silentSaveTimer = 0;
+// 3D 漫游静默回传的合批落盘：内存状态立即更新，磁盘最多每 ~400ms 写一次，避免边走边高频写 settings.json
+function queueSilentSave() {
+    if (silentSaveTimer) return;
+    silentSaveTimer = setTimeout(() => {
+        silentSaveTimer = 0;
+        void saveNow(ctxNow());
+    }, 400);
+}
 async function runSaveSettings(ctx) {
     try {
         if (ctx && typeof ctx.saveSettings === 'function') return await ctx.saveSettings();
@@ -88,6 +97,7 @@ async function drainSaveQueue() {
     }
 }
 function saveNow(ctx) {
+    if (silentSaveTimer) { clearTimeout(silentSaveTimer); silentSaveTimer = 0; }
     try {
         const s = store(ctx);
         if (s) {
@@ -1253,6 +1263,13 @@ function onIncomingState(data) {
     });
     if (data.state.mapRev && typeof data.state.mapRev === 'object') {
         clean.mapRev = Object.assign({}, prev.mapRev || {}, data.state.mapRev);
+    }
+    if (data.silent) {
+        // 3D 漫游中的高频位置回传：先更新内存状态并合批落盘，不回推 init（避免副屏反复重绘/重建模型）
+        const s = store(ctx);
+        if (s) { s.chats[chatKey(ctx)] = clean; queueSilentSave(); }
+        syncPromptFor(ctx && !ctx.groupId ? (data.viewerName || null) : null);
+        return;
     }
     saveState(ctx, clean);
     const text = syncPromptFor(ctx && !ctx.groupId ? (data.viewerName || null) : null);
