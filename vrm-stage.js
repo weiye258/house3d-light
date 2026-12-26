@@ -85,6 +85,57 @@ const TAG_ACTIONS = { wave:'wave', hello:'wave', nod:'nod', yes:'nod', shake:'sh
 const CHIP_KEYS = ['wave','nod','shake','bow','laugh','happy','bashful','surprised','angry','sad','think','sleepy','jump','dance'];
 const EMOTION_PRESETS = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
 
+// ============ 双人动作（移植自桌宠 pair-actions 表，片段放在扩展自己的 vrm-pair/ 目录，手机不用改资源包） ============
+let PAIR_DEFS = {};
+let PAIR_BASE = '';
+// 口语简称 → 双人动作 key（和桌宠 ACTION_ALIASES 保持一致）
+const PAIR_ALIASES = {
+  '女上位': 'pair_khs_f_n04', '骑乘': 'pair_khs_f_n04', '骑乘位': 'pair_khs_f_n04',
+  '背面骑乘': 'pair_khs_f_n44', '背骑': 'pair_khs_f_n44', '反向骑乘': 'pair_khs_f_n44', '背对骑乘': 'pair_khs_f_n44',
+  '侧卧': 'pair_khs_f_n06', '侧位': 'pair_khs_f_n06', '侧卧位': 'pair_khs_f_n06',
+  '背后位': 'pair_khs_f_02', '后背位': 'pair_khs_f_02', '后入': 'pair_khs_f_02', '后入位': 'pair_khs_f_02',
+  '抱膝': 'pair_khs_f_n39', '开腿': 'pair_khs_f_n00', '打桩': 'pair_khs_f_n29', '种付': 'pair_khs_f_n23',
+};
+async function loadPairDefs() {
+  try {
+    const base = new URL('./vrm-pair/', import.meta.url);
+    PAIR_BASE = base.href;
+    const r = await fetch(new URL('pair-actions.json', base).href + '?t=' + Date.now());
+    if (r.ok) {
+      const j = await r.json();
+      if (j && typeof j === 'object') PAIR_DEFS = j;
+    }
+  } catch (e) { console.warn('[house-state-3d] 双人动作表加载失败', e); PAIR_DEFS = {}; }
+}
+function detectPairKey(text) {
+  const s = String(text || '');
+  if (!s) return '';
+  let best = '', bestLen = 0;
+  const hit = (key, w) => {
+    if (!key || !PAIR_DEFS[key] || !w) return;
+    if (w.length > bestLen) { best = key; bestLen = w.length; }
+  };
+  for (const [key, def] of Object.entries(PAIR_DEFS)) {
+    if (!def) continue;
+    const label = String(def.label || '').replace(/^双人[·・.\s]*/, '');
+    const words = [label].concat(def.keywords || []).filter(Boolean);
+    for (const w of words) {
+      const ws = String(w);
+      if (/^[a-zA-Z0-9_ ]+$/.test(ws)) {
+        const esc = ws.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp('(^|[^a-zA-Z])' + esc + '([^a-zA-Z]|$)', 'i').test(s)) hit(key, ws);
+      } else if (s.includes(ws)) hit(key, ws);
+    }
+  }
+  for (const [alias, key] of Object.entries(PAIR_ALIASES)) {
+    if (PAIR_DEFS[key] && s.includes(alias)) hit(key, alias);
+  }
+  return best;
+}
+function detectStopPair(text) {
+  return /(^|[^a-zA-Z])(结束|停下|停止|恢复原样|放开我|松手)([^a-zA-Z]|$)/.test(String(text || ''));
+}
+
 function detectActionKey(text) {
   const s = String(text || '');
   // 1) 方括号 [wave] / 【wave】 里的英文动作标签优先（模型有时会输出）
@@ -319,9 +370,17 @@ export async function initVrmStage(opts) {
     if (aspect < 1.05) return 17.6;
     return 14.6;
   };
+  // 画质：按画布面积限制总像素预算（和 3D 简易版一致），预算内尽量接近设备原生清晰度
+  const STAGE_PIXEL_BUDGET = IS_COARSE ? 2.0e6 : 3.6e6;
+  function pickStagePixelRatio(w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    const cap = Math.min(dpr, IS_COARSE ? 1.5 : 2);
+    const budgetCap = Math.sqrt(STAGE_PIXEL_BUDGET / Math.max(1, w * h));
+    return Math.max(0.6, Math.min(cap, budgetCap));
+  }
   function initRenderer() {
-    renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, alpha: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1 : 1.5));
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(pickStagePixelRatio(window.innerWidth, window.innerHeight));
     renderer.setClearColor(0x141922, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -359,6 +418,7 @@ export async function initVrmStage(opts) {
     if (!renderer || !camera) return;
     const w = Math.max(1, host.clientWidth || stage.clientWidth || window.innerWidth);
     const h = Math.max(1, host.clientHeight || stage.clientHeight || window.innerHeight);
+    renderer.setPixelRatio(pickStagePixelRatio(w, h));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -475,7 +535,8 @@ export async function initVrmStage(opts) {
   function cleanVrmMaterials(root) {
     const helperMat = /silhouette|shadowcast/i;
     const genitalMat = /mnpb/i;
-    const maxTex = IS_COARSE ? 512 : 1024; // 4096/2048 贴图直接降到上限，显存/上传时间省一个数量级
+    const maxTex = IS_COARSE ? 1024 : 2048; // 4096→2048（手机 1024）：比之前 1024/512 清晰一档，显存仍可控
+    const maxAniso = renderer && renderer.capabilities ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1;
     const seenTex = new Set();
     root.traverse((o) => {
       if (!o.isMesh || !o.material) return;
@@ -493,7 +554,12 @@ export async function initVrmStage(opts) {
         if (!m) return;
         if (m.map && m.map.colorSpace !== THREE.SRGBColorSpace) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.needsUpdate = true; }
         // 收集材质用到的所有贴图（含 MToon 的 shade/normal/rim/outline 贴图与 uniforms）
-        const collect = (v) => { if (v && v.isTexture && !seenTex.has(v)) { seenTex.add(v); downscaleVrmTexture(v, maxTex); } };
+        const collect = (v) => {
+          if (!v || !v.isTexture || seenTex.has(v)) return;
+          seenTex.add(v);
+          downscaleVrmTexture(v, maxTex);
+          if (maxAniso > 1 && v.anisotropy !== maxAniso) { v.anisotropy = maxAniso; v.needsUpdate = true; }
+        };
         try { for (const k in m) { if (k === 'uniforms') continue; collect(m[k]); } } catch (e) {}
         try { if (m.uniforms) for (const k in m.uniforms) collect(m.uniforms[k] && m.uniforms[k].value); } catch (e) {}
       });
@@ -622,13 +688,14 @@ export async function initVrmStage(opts) {
     return {
       actorId: id, model, wrapper, blob, bubbleEl,
       vrm: null, mixer: null, idleAction: null, currentAction: null,
-      actionSeq: 0, returnTimer: 0, actionLoading: false,
+      actionSeq: 0, returnTimer: 0, actionLoading: false, locked: false,
       emoName: '', emoUntil: 0, emoVals: { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 },
       nextBlinkAt: 0, blinkStart: 0, blinkVal: 0, height: 1.6,
       bubbleUntil: 0, bubbleText: '', bubbleWho: '',
     };
   }
   function disposeSlot(slot) {
+    try { if (pairState && (pairState.female === slot || pairState.male === slot)) stopPairAction(true); } catch (e) {}
     try { clearTimeout(slot.returnTimer); } catch (e) {}
     try { if (slot.bubbleEl && slot.bubbleEl.parentNode) slot.bubbleEl.parentNode.removeChild(slot.bubbleEl); } catch (e) {}
     try { if (slot.mixer) slot.mixer.stopAllAction(); } catch (e) {}
@@ -775,6 +842,7 @@ export async function initVrmStage(opts) {
     } catch (e) {}
   }
   async function triggerAction(actorId, key) {
+    if (pairState) stopPairAction(true);
     const def = ACTIONS[key];
     const slot = slots.get(actorId);
     debugAction = { key: String(key || ''), status: 'requested', dur: 0, err: '', at: performance.now(), actorId: actorId || '' };
@@ -828,7 +896,120 @@ export async function initVrmStage(opts) {
     let id = opts.getSelectedId();
     if (!id || !slots.has(id)) { const me = myActorSafe(); if (me && slots.has(me.id)) id = me.id; }
     if (!id || !slots.has(id)) { setStatus('当前选中的角色没有渲染 VRM（先给该角色绑定一个 VRM 模型）'); return; }
+    if (PAIR_DEFS[key]) { void triggerPairAction(id, key); return; }
     void triggerAction(id, key);
+  }
+
+  // ---------- 双人动作：女方片段给女角色、男方片段给男角色，两人共用同一根坐标（和桌宠一致） ----------
+  let pairState = null, pairSeq = 0;
+  function slotLabel(slot) {
+    const a = actorsNow().find(x => x.id === (slot && slot.actorId));
+    return (a && a.name) || (slot && VRM_MODELS[slot.model] ? VRM_MODELS[slot.model].label : '') || '角色';
+  }
+  function isMaleSlot(slot) {
+    if (!slot) return false;
+    const meta = VRM_MODELS[slot.model] || {};
+    return /^男/.test(String(meta.desc || '')) || /houjou/i.test(String(slot.model || ''));
+  }
+  function pickPairSlots(speakerSlot) {
+    const all = Array.from(slots.values()).filter(s => s && s.vrm);
+    if (all.length < 2) return null;
+    const males = all.filter(isMaleSlot);
+    const females = all.filter(s => !isMaleSlot(s));
+    const selected = slots.get(opts.getSelectedId());
+    let male = null, female = null;
+    if (speakerSlot && speakerSlot.vrm) {
+      if (isMaleSlot(speakerSlot)) male = speakerSlot;
+      else female = speakerSlot;
+    }
+    if (!male) male = (selected && males.includes(selected) && selected !== female) ? selected : (males.find(s => s !== female) || all.find(s => s !== female));
+    if (!female) female = (selected && females.includes(selected) && selected !== male) ? selected : (females.find(s => s !== male) || all.find(s => s !== male));
+    if (!male || !female || male === female) return null;
+    return { female, male };
+  }
+  function playPairClip(slot, key, role, vrma) {
+    const ck = 'pair|' + role + '|' + key + '|' + slot.actorId + '|' + slot.model;
+    let clip = clipCache.get(ck);
+    if (!clip) {
+      clip = createVRMAnimationClip(vrma, slot.vrm);
+      clip = stripToBoneTracks(slot.vrm, clip);
+      if (!clip || !clip.tracks.length) throw new Error('双人动作没有骨骼轨道：' + key);
+      clipCache.set(ck, clip);
+    }
+    const act = slot.mixer.clipAction(clip);
+    try { if (slot.currentAction && slot.currentAction !== act) slot.currentAction.fadeOut(0.18); } catch (e) {}
+    act.reset();
+    act.enabled = true;
+    act.setLoop(THREE.LoopRepeat, Infinity);
+    act.clampWhenFinished = false;
+    act.setEffectiveTimeScale(1);
+    act.setEffectiveWeight(1);
+    act.fadeIn(0.15).play();
+    slot.currentAction = act;
+    clearTimeout(slot.returnTimer);
+    return clip;
+  }
+  function stopPairAction(quiet) {
+    const ps = pairState;
+    if (!ps) return;
+    pairState = null;
+    for (const slot of [ps.female, ps.male]) {
+      if (!slot) continue;
+      slot.locked = false;
+      try { clearTimeout(slot.returnTimer); } catch (e) {}
+      try { if (slot.currentAction) slot.currentAction.fadeOut(0.2); } catch (e) {}
+      returnToIdle(slot);
+    }
+    if (!quiet) setStatus('已结束双人动作');
+  }
+  async function triggerPairAction(actorId, key) {
+    const def = PAIR_DEFS[key];
+    debugAction = { key: String(key || ''), status: 'pair-requested', dur: 0, err: '', at: performance.now(), actorId: actorId || '', pair: true };
+    if (!def || !def.file_f || !def.file_m) { debugAction.status = 'no-def'; return false; }
+    const speakerSlot = actorId ? slots.get(actorId) : null;
+    const pick = pickPairSlots(speakerSlot);
+    if (!pick) {
+      debugAction.status = 'no-pair-slots';
+      setStatus('双人动作「' + def.label + '」需要房间里至少有 2 个已渲染的 VRM 角色');
+      return false;
+    }
+    stopPairAction(true);
+    const { female, male } = pick;
+    const seq = ++pairSeq;
+    female.actionSeq++; male.actionSeq++;
+    // 两人站到中点、同一朝向：双人片段本身是同一坐标系里的一对动作
+    const px = (female.wrapper.position.x + male.wrapper.position.x) / 2;
+    const pz = (female.wrapper.position.z + male.wrapper.position.z) / 2;
+    const yaw = female.wrapper.rotation.y;
+    female.wrapper.position.set(px, 0, pz); male.wrapper.position.set(px, 0, pz);
+    female.wrapper.rotation.y = yaw; male.wrapper.rotation.y = yaw;
+    female.locked = true; male.locked = true;
+    pairState = { key, label: def.label, female, male, seq, startedAt: performance.now() };
+    setStatus('双人动作加载中：' + def.label + '…');
+    try {
+      const [vrmaF, vrmaM] = await Promise.all([
+        loadVrma(PAIR_BASE + encodeURIComponent(def.file_f)),
+        loadVrma(PAIR_BASE + encodeURIComponent(def.file_m)),
+      ]);
+      if (!pairState || pairState.seq !== seq) return false;
+      if (!vrmaF || !vrmaM) throw new Error('双人动作文件为空：' + def.label);
+      const clipF = playPairClip(female, key, 'f', vrmaF);
+      const clipM = playPairClip(male, key, 'm', vrmaM);
+      debugAction.status = 'pair'; debugAction.dur = +Number(Math.max(clipF.duration || 0, clipM.duration || 0)).toFixed(2);
+      setStatus('双人动作：' + def.label + '（' + slotLabel(female) + ' + ' + slotLabel(male) + '）· 说「结束」停止');
+      return true;
+    } catch (e) {
+      debugAction.status = 'pair-error'; debugAction.err = String(e && e.message || e);
+      console.warn('[house-state-3d] 双人动作播放失败', key, e);
+      setStatus('⚠ 双人动作「' + def.label + '」加载失败：' + (e && e.message || e));
+      stopPairAction(true);
+      return false;
+    }
+  }
+  function manualPairAction(key) {
+    let id = opts.getSelectedId();
+    if (!id || !slots.has(id)) { const me = myActorSafe(); if (me && slots.has(me.id)) id = me.id; }
+    void triggerPairAction(id, key);
   }
   function updateSlotAnimations(slot, dt, now, firstPerson) {
     const vrm = slot.vrm; if (!vrm) return;
@@ -884,7 +1065,15 @@ export async function initVrmStage(opts) {
     const actor = findActorForMessage(m);
     if (!actor) return;
     const slot = slots.get(actor.id);
-    if (!slot) return;
+    if (!slot) {
+      // 说话的角色没渲染 VRM 时，双人姿势仍可让房间里另外两个 VRM 演
+      if (trigger) {
+        const t = m.mes || '';
+        if (pairState && detectStopPair(t)) stopPairAction();
+        else if (!pairState) { const pk = detectPairKey(t); if (pk) void triggerPairAction(actor.id, pk); }
+      }
+      return;
+    }
     const text = cleanBubbleText(m.mes || '');
     if (!text) return;
     slot.bubbleWho = actor.name || m.name || '';
@@ -894,13 +1083,30 @@ export async function initVrmStage(opts) {
     if (bw) bw.textContent = slot.bubbleWho;
     if (bt) bt.textContent = slot.bubbleText;
     if (!trigger) return;
+    const rawText = m.mes || '';
+    // 双人动作循环期间：只认「结束」和另一个双人姿势名，普通情绪词/单人动作不打断
+    if (pairState) {
+      if (detectStopPair(rawText)) { stopPairAction(); return; }
+      const nextPair = detectPairKey(rawText);
+      if (nextPair && nextPair !== pairState.key) { void triggerPairAction(actor.id, nextPair); return; }
+      if (m.is_user) { setEmotion(slot, 'happy', 1200); return; }
+      const emoLoop = detectEmotion(rawText);
+      if (emoLoop) setEmotion(slot, emoLoop, 2400);
+      return;
+    }
+    // 双人姿势优先：「正常位 / 后入 / 骑乘…」→ 两个 VRM 一起演
+    const pairKey = detectPairKey(rawText);
+    if (pairKey) { void triggerPairAction(actor.id, pairKey); return; }
     if (m.is_user) {
+      // 用户自己发的消息也认动作关键词（如「挥手」「点头」），否则只做开心表情
+      const uk = detectActionKey(rawText);
+      if (uk) { void triggerAction(actor.id, uk); return; }
       setEmotion(slot, 'happy', 1500);
       return;
     }
-    const key = detectActionKey(m.mes || '');
+    const key = detectActionKey(rawText);
     if (key) { void triggerAction(actor.id, key); return; }
-    const emo = detectEmotion(m.mes || '');
+    const emo = detectEmotion(rawText);
     if (emo) setEmotion(slot, emo, 2400);
   }
   function pollMessages() {
@@ -1029,8 +1235,11 @@ export async function initVrmStage(opts) {
     const actionsBox = $('vrm-actions');
     if (actionsBox && !actionsBox.dataset.built) {
       actionsBox.dataset.built = '1';
-      actionsBox.innerHTML = CHIP_KEYS.map(k => `<button type="button" data-act="${k}" title="${ACTIONS[k].label}">${ACTIONS[k].label}</button>`).join('');
+      const pairChip = PAIR_DEFS['pair_khs_f_00'] ? `<button type="button" data-pair="pair_khs_f_00" title="${PAIR_DEFS['pair_khs_f_00'].label || '双人·正常位'}">双人·正常位</button>` : '';
+      actionsBox.innerHTML = CHIP_KEYS.map(k => `<button type="button" data-act="${k}" title="${ACTIONS[k].label}">${ACTIONS[k].label}</button>`).join('') + pairChip;
       actionsBox.addEventListener('click', (e) => {
+        const pb = e.target.closest('button[data-pair]');
+        if (pb) { manualPairAction(pb.dataset.pair); return; }
         const b = e.target.closest('button[data-act]'); if (!b) return;
         manualAction(b.dataset.act);
       });
@@ -1147,6 +1356,7 @@ export async function initVrmStage(opts) {
   function updateMovement(dt, now) {
     const me = myActorSafe();
     if (!me) return;
+    if (pairState) { if (targetRing) targetRing.visible = false; return; } // 双人动作播放中锁住移动，避免角色走散
     const phys = opts.getPhysics();
     if (!phys || !phys.moveActorStep) return;
     const cfg = opts.getCfg() || {};
@@ -1228,11 +1438,13 @@ export async function initVrmStage(opts) {
     for (const slot of slots.values()) {
       const a = actors.find(x => x.id === slot.actorId);
       if (!a) continue;
-      const w = toWorld(a.x, a.y);
-      slot.wrapper.position.x = w.x;
-      slot.wrapper.position.z = w.z;
-      const targetRot = Math.PI / 2 - (Number(a.facing) || 0) * Math.PI / 180;
-      slot.wrapper.rotation.y = dampAngle(slot.wrapper.rotation.y, targetRot, 14, dt);
+      if (!slot.locked) {
+        const w = toWorld(a.x, a.y);
+        slot.wrapper.position.x = w.x;
+        slot.wrapper.position.z = w.z;
+        const targetRot = Math.PI / 2 - (Number(a.facing) || 0) * Math.PI / 180;
+        slot.wrapper.rotation.y = dampAngle(slot.wrapper.rotation.y, targetRot, 14, dt);
+      }
       // 第一人称：隐藏“自己”的 VRM，避免摄像机卡在头部模型里
       slot.wrapper.visible = !(mode === 'fps' && meNow && slot.actorId === meNow.id);
     }
@@ -1308,6 +1520,7 @@ export async function initVrmStage(opts) {
     const names = allLabels.length > 3 ? allLabels.slice(0, 3).join(' / ') + ' 等' + allLabels.length + '人' : allLabels.join(' / ');
     const modeLabel = mode === 'fps' ? '第一人称' : (mode === 'follow' ? '跟随' : '全景');
     let text = `已连接 · ${modeLabel} · ${names || '暂无角色'}`;
+    if (pairState) text += ` · 双人：${pairState.label}（说「结束」停止）`;
     if (lastModelError && slots.size < desired.length) text = `⚠ ${lastModelError}`;
     if (statusEl.textContent !== text) statusEl.textContent = text;
     if (hintEl) hintEl.dataset.dbg = JSON.stringify(api.getDebug());
@@ -1343,8 +1556,8 @@ export async function initVrmStage(opts) {
   function frame(now) {
     requestAnimationFrame(frame);
     if (document.hidden) return;
-    // 触屏/手机锁 30fps（减少发热降频造成的卡顿）；桌面 60fps
-    if (IS_COARSE && now - lastDrawAt < 32) return;
+    // 触屏/手机 45fps（兼顾流畅和发热）；桌面 60fps
+    if (IS_COARSE && now - lastDrawAt < 22) return;
     lastDrawAt = now;
     tick(now);
   }
@@ -1359,6 +1572,7 @@ export async function initVrmStage(opts) {
     try {
       updateHint();
       await importLibs();
+      await loadPairDefs();
       initRenderer();
       orbit.radius = defaultOrbitRadius();
       bindDomOnce();

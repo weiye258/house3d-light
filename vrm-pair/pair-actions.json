@@ -1,0 +1,780 @@
+{
+ "pair_khs_f_00": {
+  "label": "双人·正常位",
+  "keywords": [
+   "双人正常位",
+   "正常位双人",
+   "正常位",
+   "khs_f_00",
+   "khs_m_00"
+  ],
+  "file_f": "khs_f_00__f.vrma",
+  "file_m": "khs_m_00__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n00": {
+  "label": "双人·开腿正常位",
+  "keywords": [
+   "双人开腿正常位",
+   "开腿正常位双人",
+   "双人開脚正常位",
+   "开腿正常位",
+   "開脚正常位",
+   "khs_f_n00",
+   "khs_m_n00"
+  ],
+  "file_f": "khs_f_n00__f.vrma",
+  "file_m": "khs_m_n00__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_02": {
+  "label": "双人·后入位",
+  "keywords": [
+   "双人后入位",
+   "后入位双人",
+   "双人後背位",
+   "后入位",
+   "後背位",
+   "khs_f_02",
+   "khs_m_02"
+  ],
+  "file_f": "khs_f_02__f.vrma",
+  "file_m": "khs_m_02__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n02": {
+  "label": "双人·拉手后入位",
+  "keywords": [
+   "双人拉手后入位",
+   "拉手后入位双人",
+   "双人腕引っ張り後背位",
+   "拉手后入位",
+   "腕引っ張り後背位",
+   "khs_f_n02",
+   "khs_m_n02"
+  ],
+  "file_f": "khs_f_n02__f.vrma",
+  "file_m": "khs_m_n02__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n04": {
+  "label": "双人·骑乘位",
+  "keywords": [
+   "双人骑乘位",
+   "骑乘位双人",
+   "双人騎乗位",
+   "骑乘位",
+   "騎乗位",
+   "khs_f_n04",
+   "khs_m_n04"
+  ],
+  "file_f": "khs_f_n04__f.vrma",
+  "file_m": "khs_m_n04__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n06": {
+  "label": "双人·侧卧位",
+  "keywords": [
+   "双人侧卧位",
+   "侧卧位双人",
+   "双人側位",
+   "侧卧位",
+   "側位",
+   "khs_f_n06",
+   "khs_m_n06"
+  ],
+  "file_f": "khs_f_n06__f.vrma",
+  "file_m": "khs_m_n06__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n07": {
+  "label": "双人·站立位",
+  "keywords": [
+   "双人站立位",
+   "站立位双人",
+   "双人立位",
+   "站立位",
+   "立位",
+   "khs_f_n07",
+   "khs_m_n07"
+  ],
+  "file_f": "khs_f_n07__f.vrma",
+  "file_m": "khs_m_n07__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n08": {
+  "label": "双人·站抱位",
+  "keywords": [
+   "双人站抱位",
+   "站抱位双人",
+   "双人駅弁",
+   "站抱位",
+   "駅弁",
+   "khs_f_n08",
+   "khs_m_n08"
+  ],
+  "file_f": "khs_f_n08__f.vrma",
+  "file_m": "khs_m_n08__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n09": {
+  "label": "双人·椅子面对面",
+  "keywords": [
+   "双人椅子面对面",
+   "椅子面对面双人",
+   "双人椅子対面",
+   "椅子面对面",
+   "椅子対面",
+   "khs_f_n09",
+   "khs_m_n09"
+  ],
+  "file_f": "khs_f_n09__f.vrma",
+  "file_m": "khs_m_n09__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n10": {
+  "label": "双人·椅子背对面",
+  "keywords": [
+   "双人椅子背对面",
+   "椅子背对面双人",
+   "双人椅子背面",
+   "椅子背对面",
+   "椅子背面",
+   "khs_f_n10",
+   "khs_m_n10"
+  ],
+  "file_f": "khs_f_n10__f.vrma",
+  "file_m": "khs_m_n10__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_11": {
+  "label": "双人·椅子后入",
+  "keywords": [
+   "双人椅子后入",
+   "椅子后入双人",
+   "双人椅子バック",
+   "椅子后入",
+   "椅子バック",
+   "khs_f_11",
+   "khs_m_11"
+  ],
+  "file_f": "khs_f_11__f.vrma",
+  "file_m": "khs_m_11__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n11": {
+  "label": "双人·拉手椅子后入",
+  "keywords": [
+   "双人拉手椅子后入",
+   "拉手椅子后入双人",
+   "双人腕引っ張り椅子バック",
+   "拉手椅子后入",
+   "腕引っ張り椅子バック",
+   "khs_f_n11",
+   "khs_m_n11"
+  ],
+  "file_f": "khs_f_n11__f.vrma",
+  "file_m": "khs_m_n11__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n13": {
+  "label": "双人·桌边躺位",
+  "keywords": [
+   "双人桌边躺位",
+   "桌边躺位双人",
+   "双人机寝位",
+   "桌边躺位",
+   "机寝位",
+   "khs_f_n13",
+   "khs_m_n13"
+  ],
+  "file_f": "khs_f_n13__f.vrma",
+  "file_m": "khs_m_n13__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_14": {
+  "label": "双人·桌边后入",
+  "keywords": [
+   "双人桌边后入",
+   "桌边后入双人",
+   "双人机バック",
+   "桌边后入",
+   "机バック",
+   "khs_f_14",
+   "khs_m_14"
+  ],
+  "file_f": "khs_f_14__f.vrma",
+  "file_m": "khs_m_14__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n14": {
+  "label": "双人·拉手桌边后入",
+  "keywords": [
+   "双人拉手桌边后入",
+   "拉手桌边后入双人",
+   "双人腕引っ張り机バック",
+   "拉手桌边后入",
+   "腕引っ張り机バック",
+   "khs_f_n14",
+   "khs_m_n14"
+  ],
+  "file_f": "khs_f_n14__f.vrma",
+  "file_m": "khs_m_n14__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n16": {
+  "label": "双人·桌边侧位",
+  "keywords": [
+   "双人桌边侧位",
+   "桌边侧位双人",
+   "双人机側位",
+   "桌边侧位",
+   "机側位",
+   "khs_f_n16",
+   "khs_m_n16"
+  ],
+  "file_f": "khs_f_n16__f.vrma",
+  "file_m": "khs_m_n16__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n17": {
+  "label": "双人·靠墙面对面抬腿",
+  "keywords": [
+   "双人靠墙面对面抬腿",
+   "靠墙面对面抬腿双人",
+   "双人壁対面片足上げ",
+   "靠墙面对面抬腿",
+   "壁対面片足上げ",
+   "khs_f_n17",
+   "khs_m_n17"
+  ],
+  "file_f": "khs_f_n17__f.vrma",
+  "file_m": "khs_m_n17__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_18": {
+  "label": "双人·靠墙后入",
+  "keywords": [
+   "双人靠墙后入",
+   "靠墙后入双人",
+   "双人壁バック",
+   "靠墙后入",
+   "壁バック",
+   "khs_f_18",
+   "khs_m_18"
+  ],
+  "file_f": "khs_f_18__f.vrma",
+  "file_m": "khs_m_18__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n18": {
+  "label": "双人·抬腿靠墙后入",
+  "keywords": [
+   "双人抬腿靠墙后入",
+   "抬腿靠墙后入双人",
+   "双人片足上げ壁バック",
+   "抬腿靠墙后入",
+   "片足上げ壁バック",
+   "khs_f_n18",
+   "khs_m_n18"
+  ],
+  "file_f": "khs_f_n18__f.vrma",
+  "file_m": "khs_m_n18__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n20": {
+  "label": "双人·泳池后入",
+  "keywords": [
+   "双人泳池后入",
+   "泳池后入双人",
+   "双人プールバック",
+   "泳池后入",
+   "プールバック",
+   "khs_f_n20",
+   "khs_m_n20"
+  ],
+  "file_f": "khs_f_n20__f.vrma",
+  "file_m": "khs_m_n20__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n21": {
+  "label": "双人·围栏后入",
+  "keywords": [
+   "双人围栏后入",
+   "围栏后入双人",
+   "双人フェンス後背位",
+   "围栏后入",
+   "フェンス後背位",
+   "khs_f_n21",
+   "khs_m_n21"
+  ],
+  "file_f": "khs_f_n21__f.vrma",
+  "file_m": "khs_m_n21__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n22": {
+  "label": "双人·抓围栏站抱",
+  "keywords": [
+   "双人抓围栏站抱",
+   "抓围栏站抱双人",
+   "双人フェンス掴まり駅弁",
+   "抓围栏站抱",
+   "フェンス掴まり駅弁",
+   "khs_f_n22",
+   "khs_m_n22"
+  ],
+  "file_f": "khs_f_n22__f.vrma",
+  "file_m": "khs_m_n22__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n23": {
+  "label": "双人·种付压制",
+  "keywords": [
+   "双人种付压制",
+   "种付压制双人",
+   "双人種付けプレス",
+   "种付压制",
+   "種付けプレス",
+   "khs_f_n23",
+   "khs_m_n23"
+  ],
+  "file_f": "khs_f_n23__f.vrma",
+  "file_m": "khs_m_n23__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n24": {
+  "label": "双人·M字开腿正常位",
+  "keywords": [
+   "双人M字开腿正常位",
+   "M字开腿正常位双人",
+   "双人マングリ正常位",
+   "M字开腿正常位",
+   "マングリ正常位",
+   "khs_f_n24",
+   "khs_m_n24"
+  ],
+  "file_f": "khs_f_n24__f.vrma",
+  "file_m": "khs_m_n24__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n25": {
+  "label": "双人·箱子后入",
+  "keywords": [
+   "双人箱子后入",
+   "箱子后入双人",
+   "双人箱バック",
+   "箱子后入",
+   "箱バック",
+   "khs_f_n25",
+   "khs_m_n25"
+  ],
+  "file_f": "khs_f_n25__f.vrma",
+  "file_m": "khs_m_n25__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n26": {
+  "label": "双人·趴卧后入",
+  "keywords": [
+   "双人趴卧后入",
+   "趴卧后入双人",
+   "双人寝バック",
+   "趴卧后入",
+   "寝バック",
+   "khs_f_n26",
+   "khs_m_n26"
+  ],
+  "file_f": "khs_f_n26__f.vrma",
+  "file_m": "khs_m_n26__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n27": {
+  "label": "双人·沙发骑乘位",
+  "keywords": [
+   "双人沙发骑乘位",
+   "沙发骑乘位双人",
+   "双人ソファ騎乗位",
+   "沙发骑乘位",
+   "ソファ騎乗位",
+   "khs_f_n27",
+   "khs_m_n27"
+  ],
+  "file_f": "khs_f_n27__f.vrma",
+  "file_m": "khs_m_n27__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n28": {
+  "label": "双人·压贴后入",
+  "keywords": [
+   "双人压贴后入",
+   "压贴后入双人",
+   "双人押し付けバック",
+   "压贴后入",
+   "押し付けバック",
+   "khs_f_n28",
+   "khs_m_n28"
+  ],
+  "file_f": "khs_f_n28__f.vrma",
+  "file_m": "khs_m_n28__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n29": {
+  "label": "双人·打桩活塞",
+  "keywords": [
+   "双人打桩活塞",
+   "打桩活塞双人",
+   "双人杭打ちピストン",
+   "打桩活塞",
+   "杭打ちピストン",
+   "khs_f_n29",
+   "khs_m_n29"
+  ],
+  "file_f": "khs_f_n29__f.vrma",
+  "file_m": "khs_m_n29__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n30": {
+  "label": "双人·背面打桩活塞",
+  "keywords": [
+   "双人背面打桩活塞",
+   "背面打桩活塞双人",
+   "双人背面杭打ちピストン",
+   "背面打桩活塞",
+   "背面杭打ちピストン",
+   "khs_f_n30",
+   "khs_m_n30"
+  ],
+  "file_f": "khs_f_n30__f.vrma",
+  "file_m": "khs_m_n30__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n31": {
+  "label": "双人·扶墙背面骑乘",
+  "keywords": [
+   "双人扶墙背面骑乘",
+   "扶墙背面骑乘双人",
+   "双人壁手つき背面騎乗位",
+   "扶墙背面骑乘",
+   "壁手つき背面騎乗位",
+   "khs_f_n31",
+   "khs_m_n31"
+  ],
+  "file_f": "khs_f_n31__f.vrma",
+  "file_m": "khs_m_n31__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n32": {
+  "label": "双人·香蕉船骑乘位",
+  "keywords": [
+   "双人香蕉船骑乘位",
+   "香蕉船骑乘位双人",
+   "双人バナナボート騎乗位",
+   "香蕉船骑乘位",
+   "バナナボート騎乗位",
+   "khs_f_n32",
+   "khs_m_n32"
+  ],
+  "file_f": "khs_f_n32__f.vrma",
+  "file_m": "khs_m_n32__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n33": {
+  "label": "双人·香蕉船后入",
+  "keywords": [
+   "双人香蕉船后入",
+   "香蕉船后入双人",
+   "双人バナナボート後背位",
+   "香蕉船后入",
+   "バナナボート後背位",
+   "khs_f_n33",
+   "khs_m_n33"
+  ],
+  "file_f": "khs_f_n33__f.vrma",
+  "file_m": "khs_m_n33__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n34": {
+  "label": "双人·球网后入",
+  "keywords": [
+   "双人球网后入",
+   "球网后入双人",
+   "双人ネット後背位",
+   "球网后入",
+   "ネット後背位",
+   "khs_f_n34",
+   "khs_m_n34"
+  ],
+  "file_f": "khs_f_n34__f.vrma",
+  "file_m": "khs_m_n34__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n35": {
+  "label": "双人·乒乓台正常位",
+  "keywords": [
+   "双人乒乓台正常位",
+   "乒乓台正常位双人",
+   "双人卓球台正常位",
+   "乒乓台正常位",
+   "卓球台正常位",
+   "khs_f_n35",
+   "khs_m_n35"
+  ],
+  "file_f": "khs_f_n35__f.vrma",
+  "file_m": "khs_m_n35__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n36": {
+  "label": "双人·乒乓台后入",
+  "keywords": [
+   "双人乒乓台后入",
+   "乒乓台后入双人",
+   "双人卓球台バック",
+   "乒乓台后入",
+   "卓球台バック",
+   "khs_f_n36",
+   "khs_m_n36"
+  ],
+  "file_f": "khs_f_n36__f.vrma",
+  "file_m": "khs_m_n36__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n37": {
+  "label": "双人·乒乓台站立位",
+  "keywords": [
+   "双人乒乓台站立位",
+   "乒乓台站立位双人",
+   "双人卓球台立位",
+   "乒乓台站立位",
+   "卓球台立位",
+   "khs_f_n37",
+   "khs_m_n37"
+  ],
+  "file_f": "khs_f_n37__f.vrma",
+  "file_m": "khs_m_n37__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n38": {
+  "label": "双人·地面撑手后入",
+  "keywords": [
+   "双人地面撑手后入",
+   "地面撑手后入双人",
+   "双人床手付きバック",
+   "地面撑手后入",
+   "床手付きバック",
+   "khs_f_n38",
+   "khs_m_n38"
+  ],
+  "file_f": "khs_f_n38__f.vrma",
+  "file_m": "khs_m_n38__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n39": {
+  "label": "双人·抱膝正常位",
+  "keywords": [
+   "双人抱膝正常位",
+   "抱膝正常位双人",
+   "双人膝抱え正常位",
+   "抱膝正常位",
+   "膝抱え正常位",
+   "khs_f_n39",
+   "khs_m_n39"
+  ],
+  "file_f": "khs_f_n39__f.vrma",
+  "file_m": "khs_m_n39__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n40": {
+  "label": "双人·大跨腿正常位",
+  "keywords": [
+   "双人大跨腿正常位",
+   "大跨腿正常位双人",
+   "双人大股開き正常位",
+   "大跨腿正常位",
+   "大股開き正常位",
+   "khs_f_n40",
+   "khs_m_n40"
+  ],
+  "file_f": "khs_f_n40__f.vrma",
+  "file_m": "khs_m_n40__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n41": {
+  "label": "双人·抱腰正常位",
+  "keywords": [
+   "双人抱腰正常位",
+   "抱腰正常位双人",
+   "双人腰抱え正常位",
+   "抱腰正常位",
+   "腰抱え正常位",
+   "khs_f_n41",
+   "khs_m_n41"
+  ],
+  "file_f": "khs_f_n41__f.vrma",
+  "file_m": "khs_m_n41__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n42": {
+  "label": "双人·俯卧后入",
+  "keywords": [
+   "双人俯卧后入",
+   "俯卧后入双人",
+   "双人伏せ後背位",
+   "俯卧后入",
+   "伏せ後背位",
+   "khs_f_n42",
+   "khs_m_n42"
+  ],
+  "file_f": "khs_f_n42__f.vrma",
+  "file_m": "khs_m_n42__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n43": {
+  "label": "双人·牵手骑乘位",
+  "keywords": [
+   "双人牵手骑乘位",
+   "牵手骑乘位双人",
+   "双人手つなぎ騎乗位",
+   "牵手骑乘位",
+   "手つなぎ騎乗位",
+   "khs_f_n43",
+   "khs_m_n43"
+  ],
+  "file_f": "khs_f_n43__f.vrma",
+  "file_m": "khs_m_n43__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n44": {
+  "label": "双人·背面骑乘位",
+  "keywords": [
+   "双人背面骑乘位",
+   "背面骑乘位双人",
+   "双人背面騎乗位",
+   "背面骑乘位",
+   "背面騎乗位",
+   "khs_f_n44",
+   "khs_m_n44"
+  ],
+  "file_f": "khs_f_n44__f.vrma",
+  "file_m": "khs_m_n44__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n45": {
+  "label": "双人·背面侧卧位",
+  "keywords": [
+   "双人背面侧卧位",
+   "背面侧卧位双人",
+   "双人背面側位",
+   "背面侧卧位",
+   "背面側位",
+   "khs_f_n45",
+   "khs_m_n45"
+  ],
+  "file_f": "khs_f_n45__f.vrma",
+  "file_m": "khs_m_n45__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n46": {
+  "label": "双人·地面面对面坐位",
+  "keywords": [
+   "双人地面面对面坐位",
+   "地面面对面坐位双人",
+   "双人床対面座位",
+   "地面面对面坐位",
+   "床対面座位",
+   "khs_f_n46",
+   "khs_m_n46"
+  ],
+  "file_f": "khs_f_n46__f.vrma",
+  "file_m": "khs_m_n46__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n47": {
+  "label": "双人·搭腿面对面坐位",
+  "keywords": [
+   "双人搭腿面对面坐位",
+   "搭腿面对面坐位双人",
+   "双人足掛け対面座位",
+   "搭腿面对面坐位",
+   "足掛け対面座位",
+   "khs_f_n47",
+   "khs_m_n47"
+  ],
+  "file_f": "khs_f_n47__f.vrma",
+  "file_m": "khs_m_n47__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n48": {
+  "label": "双人·地面背面坐位",
+  "keywords": [
+   "双人地面背面坐位",
+   "地面背面坐位双人",
+   "双人床背面座位",
+   "地面背面坐位",
+   "床背面座位",
+   "khs_f_n48",
+   "khs_m_n48"
+  ],
+  "file_f": "khs_f_n48__f.vrma",
+  "file_m": "khs_m_n48__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n49": {
+  "label": "双人·正坐背面坐位",
+  "keywords": [
+   "双人正坐背面坐位",
+   "正坐背面坐位双人",
+   "双人正座背面座位",
+   "正坐背面坐位",
+   "正座背面座位",
+   "khs_f_n49",
+   "khs_m_n49"
+  ],
+  "file_f": "khs_f_n49__f.vrma",
+  "file_m": "khs_m_n49__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n50": {
+  "label": "双人·立膝背面坐位",
+  "keywords": [
+   "双人立膝背面坐位",
+   "立膝背面坐位双人",
+   "双人膝立て背面座位",
+   "立膝背面坐位",
+   "膝立て背面座位",
+   "khs_f_n50",
+   "khs_m_n50"
+  ],
+  "file_f": "khs_f_n50__f.vrma",
+  "file_m": "khs_m_n50__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n51": {
+  "label": "双人·拱桥正常位",
+  "keywords": [
+   "双人拱桥正常位",
+   "拱桥正常位双人",
+   "双人ブリッジ正常位",
+   "拱桥正常位",
+   "ブリッジ正常位",
+   "khs_f_n51",
+   "khs_m_n51"
+  ],
+  "file_f": "khs_f_n51__f.vrma",
+  "file_m": "khs_m_n51__m.vrma",
+  "loop": true
+ },
+ "pair_khs_f_n52": {
+  "label": "双人·站立后入",
+  "keywords": [
+   "双人站立后入",
+   "站立后入双人",
+   "双人立ちバック",
+   "站立后入",
+   "立ちバック",
+   "khs_f_n52",
+   "khs_m_n52"
+  ],
+  "file_f": "khs_f_n52__f.vrma",
+  "file_m": "khs_m_n52__m.vrma",
+  "loop": true
+ }
+}
