@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.56';
-const MANIFEST_VERSION = '1.56.0';
+const VERSION = '1.57';
+const MANIFEST_VERSION = '1.57.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -1350,11 +1350,11 @@ function mountUi() {
         '    <span id="house-state-map-desc" class="house-state-hint" style="margin:0"></span>' +
         '  </div>' +
         '  <div class="house-state-bar">' +
-        '    <label>VRM 3D 资源 <input type="text" id="house-state-res" class="text_pole" style="width:230px" placeholder="http://127.0.0.1:8752" autocomplete="off" spellcheck="false"></label>' +
+        '    <label>手机地址（VRM 资源） <input type="text" id="house-state-res" class="text_pole" style="width:230px" placeholder="http://127.0.0.1:8752" title="手机 Termux 运行 start-termux.sh 后的地址：手机本机填 http://127.0.0.1:8752；电脑连手机填 http://手机局域网IP:8752" autocomplete="off" spellcheck="false"></label>' +
         '    <button type="button" class="menu_button" id="house-state-res-save">保存并应用</button>' +
         '    <span id="house-state-res-status" class="house-state-hint" style="margin:0"></span>' +
         '  </div>' +
-        '  <div class="house-state-hint">地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。VRM 3D 公寓与 2D 副屏共用同一份角色位置/朝向、世界观、规则和群聊存档，可同时打开。</div>' +
+        '  <div class="house-state-hint">手机地址 = 手机 Termux 上 VRM 资源服务的地址（默认 <code>http://127.0.0.1:8752</code>；电脑连手机时填电脑能访问到的 <code>http://手机IP:8752</code>，手机自身仍可用 127.0.0.1）。地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。VRM 3D 公寓与 2D 副屏共用同一份角色位置/朝向、世界观、规则和群聊存档，可同时打开。</div>' +
         '  <div id="house-state-error" class="house-state-error"></div>' +
         '  <details class="house-state-details" open><summary>查看本插件注入给模型的完整规则（世界观 + 发声协议 + 空间感知；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>' +
         '    <textarea id="house-state-preview" class="text_pole house-state-preview" rows="16" readonly></textarea>' +
@@ -1415,8 +1415,9 @@ function mountUi() {
     });
     const resInput = drawer.querySelector('#house-state-res');
     const resStatus = drawer.querySelector('#house-state-res-status');
+    const resBaseLabel = (b) => '当前手机地址：' + b;
     if (resInput) resInput.value = getResBase(ctx);
-    if (resStatus) resStatus.textContent = 'VRM 服务：' + getResBase(ctx);
+    if (resStatus) resStatus.textContent = resBaseLabel(getResBase(ctx));
     const resSave = drawer.querySelector('#house-state-res-save');
     if (resSave) resSave.addEventListener('click', () => {
         const c2 = ctxNow();
@@ -1425,18 +1426,43 @@ function mountUi() {
         if (s2) s2.resBase = raw || DEFAULT_RES_BASE;
         const base = getResBase(c2);
         if (resInput) resInput.value = base;
-        if (resStatus) resStatus.textContent = 'VRM 服务：' + base;
+        if (resStatus) resStatus.textContent = resBaseLabel(base);
         void saveNow(c2);
         try {
             if (houseVrmPopup && !houseVrmPopup.closed) houseVrmPopup.postMessage({ module: MODULE, type: 'res:changed', resBase: base }, location.origin);
         } catch (e) {}
     });
     drawer.querySelector('#house-state-vrm-popup').addEventListener('click', () => {
-        if (houseVrmPopup && !houseVrmPopup.closed) { houseVrmPopup.focus(); return; }
+        if (houseVrmPopup && !houseVrmPopup.closed) {
+            try { houseVrmPopup.focus(); } catch (e) {}
+            if (resStatus) resStatus.textContent = '3D 公寓窗口已打开，已切到前台';
+            return;
+        }
         const base = getResBase(ctxNow());
-        const url = VRM_URL + '&res=' + encodeURIComponent(base);
-        houseVrmPopup = window.open(url, 'house-state-vrm-popup', 'width=1320,height=940');
-        try { houseVrmPopup.addEventListener('load', () => pushToViews(ctxNow(), getState(ctxNow()))); } catch (e) {}
+        const url = VRM_URL + '&res=' + encodeURIComponent(base) + '&t=' + Date.now();
+        let w = null;
+        try { w = window.open(url, 'house-state-vrm-popup', 'width=1320,height=940'); } catch (e) { reportError('打开 3D 公寓', e); }
+        if (!w) {
+            // 被弹窗拦截时给出可见反馈 + 可直接点的新标签链接，而不是静默无反应
+            if (resStatus) {
+                resStatus.textContent = '弹窗被浏览器拦截：';
+                const a = document.createElement('a');
+                a.href = url; a.target = '_blank'; a.rel = 'noopener';
+                a.textContent = '点这里在新标签页打开 3D 公寓';
+                a.style.cssText = 'color:#ffb27a;text-decoration:underline;margin-left:4px';
+                resStatus.appendChild(a);
+            }
+            reportError('打开 3D 公寓', 'window.open 返回空（可能被浏览器弹窗拦截）');
+            return;
+        }
+        houseVrmPopup = w;
+        try { w.focus(); } catch (e) {}
+        if (resStatus) resStatus.textContent = '已打开 3D 公寓窗口（手机地址：' + base + '）';
+        try { w.addEventListener('load', () => pushToViews(ctxNow(), getState(ctxNow()))); } catch (e) {}
+        // 某些浏览器弹窗 load 事件绑定不及时：2 秒后再补推一次初始状态
+        setTimeout(() => {
+            try { if (houseVrmPopup && !houseVrmPopup.closed) pushToViews(ctxNow(), getState(ctxNow())); } catch (e) {}
+        }, 2000);
     });
     refreshPreview();
     const badge = drawer.querySelector('#house-state-badge');
