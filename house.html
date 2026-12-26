@@ -213,7 +213,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.51';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.52';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -1000,6 +1000,7 @@ window.addEventListener('message', (e) => {
 });
 if ($('btn-map3d')) $('btn-map3d').addEventListener('click', () => {
   if (!isApt3dMap()) return;
+  if (walk.active || walk.held.size) stopWalk(true);
   mapView3d = true; map3dRoam = false; sync3dUI(); schedule3dSync();
 });
 if ($('btn-map2d')) $('btn-map2d').addEventListener('click', () => {
@@ -1008,6 +1009,7 @@ if ($('btn-map2d')) $('btn-map2d').addEventListener('click', () => {
 });
 if ($('btn-map-roam')) $('btn-map-roam').addEventListener('click', () => {
   if (!isApt3dMap() || !mapView3d) return;
+  if (walk.active || walk.held.size) stopWalk(true);
   map3dRoam = !map3dRoam;
   if (map3dRoam) {
     const own = state.actors.find(a => a.id === 'a1' || a.name === '我' || a.name === 'aser') || state.actors[0];
@@ -2190,6 +2192,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Shift') walk.run = true;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (isTypingTarget(e.target)) return;
+  if (mapView3d) return; // 3D 大场景自己处理漫游按键，避免把隐藏的 2.5D 小人带着走
   if (!WALK_KEYS[e.code]) return;
   if (!myActor()) return;
   e.preventDefault();
@@ -2207,11 +2210,18 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => { if (walk.held.size || walk.active) stopWalk(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (walk.held.size || walk.active)) stopWalk(true); });
+// 焦点回到副屏页面上时，通知 3D iframe 松开可能丢失 keyup/pointerup 的按键，防止角色一直自己走
+function release3dInput() {
+  try { const mf = $('map3d-frame'); if (mf && mf.contentWindow) mf.contentWindow.postMessage({ source:'house-state', type:'h3d:release' }, location.origin); } catch (e) {}
+}
+window.addEventListener('focus', release3dInput);
+document.addEventListener('pointerdown', release3dInput, true);
 document.querySelectorAll('#walk-pad button[data-walk]').forEach((btn) => {
   const tok = 'pad:' + btn.dataset.walk;
   const press = (e) => {
     if (e.button != null && e.button !== 0) return;
     e.preventDefault();
+    if (mapView3d) return;
     if (!myActor()) { ensureWalk(); return; }
     try { btn.setPointerCapture(e.pointerId); } catch (err) {}
     walk.held.add(tok);

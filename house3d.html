@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>理想公寓 · 3D 简易版</title>
+<script>
+window.addEventListener('error', (e) => {
+  document.documentElement.dataset.h3derr = (e.message || '') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0) + ':' + (e.colno || 0);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason; document.documentElement.dataset.h3derr = 'reject: ' + (r && (r.stack || r.message) || r);
+});
+</script>
 <style>
   :root { --bg:#141821; --panel:rgba(18,22,30,.78); --line:rgba(255,255,255,.14); --ink:#eef3fa; --muted:#a9b6c8; --accent:#7fb4ff; --accent2:#f0b56b; }
   * { box-sizing:border-box; }
@@ -122,7 +130,7 @@ const EMBED = QS.get('embed') === '1';
 const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
 const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
 const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
-const ASSET_V = QS.get('v') || '1.51';
+const ASSET_V = QS.get('v') || '1.52';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
 if (EMBED_ROAM) document.body.classList.add('embed-roam');
@@ -190,6 +198,8 @@ const orbit = { theta: 0.62, phi: 1.02, radius: EMBED ? EMBED_ORBIT_R : 14.6, mi
 const fp = { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw, pitch: SPAWN.pitch };
 const keys = new Set();
 const padKeys = new Set();
+let lastKeyAt = 0;
+const camDirV = new THREE.Vector3();
 let pointerLocked = false;
 let dragging = false;
 let dragMoved = 0;
@@ -542,6 +552,7 @@ document.addEventListener('pointerlockchange', () => {
     toast('鼠标已锁定 · Esc 释放', 1400);
   } else if (mode === 'fps') {
     dragging = false;
+    clearInputState(); // 退出鼠标锁定（Esc）时把可能仍按住的移动键一起清掉
   }
 });
 
@@ -549,6 +560,7 @@ document.addEventListener('pointerlockchange', () => {
 const MOVE_KEYS = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);
 window.addEventListener('keydown', (e) => {
   if (EMBED_FPV) return; // 只读预览不接受键盘；嵌入漫游（embed-roam）可以走
+  lastKeyAt = performance.now();
   if (MOVE_KEYS.has(e.code)) {
     if (mode === 'fps') { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); }
     return;
@@ -556,8 +568,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && loaded && !EMBED) setMode(mode === 'fps' ? 'orbit' : 'fps');
   if (e.code === 'Escape' && mode === 'fps' && !pointerLocked) { /* 保留：Esc 只释放鼠标 */ }
 });
-window.addEventListener('keyup', (e) => { keys.delete(e.code); });
-window.addEventListener('blur', () => { keys.clear(); padKeys.clear(); dragging = false; });
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (!keys.size) lastKeyAt = 0; });
+function clearInputState() { keys.clear(); padKeys.clear(); dragging = false; activePointers.clear(); lastKeyAt = 0; }
+window.addEventListener('blur', clearInputState);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearInputState(); });
+window.addEventListener('pagehide', clearInputState);
 
 /* ---------- D-pad ---------- */
 document.querySelectorAll('#pad button[data-dir]').forEach((btn) => {
@@ -659,6 +674,14 @@ function updateActors(list, viewerId) {
     sp.position.set(x, 0.84, z);
     sp.scale.set(1.12, 1.68, 1);
     sp.userData.actorId = a.id;
+    // 朝向贴图随镜头实时选择：俯瞰全景里始终正面当立绘标记；漫游里按角色真实朝向相对镜头显示正/侧/背
+    const fa = (Number(a.facing) || 0) * Math.PI / 180;
+    sp.userData.isActorBody = true;
+    sp.userData.spriteId = String(a.sprite || '');
+    sp.userData.faceVec = { x: Math.cos(fa), z: Math.sin(fa) };
+    const initDir = mode === 'fps' ? (a.dir || 'front') : 'front';
+    sp.userData.dir = initDir;
+    sp.material.map = actorTex(a.sprite, initDir);
     sp.renderOrder = EMBED_VIEW ? 1 : 10; // 轨道全景里小人隔墙也可见（像地图标记）；第一人称/漫游仍按真实遮挡
     actorGroup.add(sp);
     actorSprites.push(sp);
@@ -699,6 +722,7 @@ window.addEventListener('message', (ev) => {
   const d = ev.data || {};
   if (d.source !== 'house-state') return;
   if (d.type === 'h3d:sync') applySync(d);
+  else if (d.type === 'h3d:release') clearInputState();
 });
 
 /* ---------- 尺寸变化 ---------- */
@@ -709,6 +733,34 @@ window.addEventListener('resize', () => {
   if (loaded && mode !== 'fps') applyOrbit();
 });
 
+/* ---------- 小人朝向贴图：俯瞰正面朝观众，漫游按真实朝向相对镜头 ---------- */
+function faceDirForCamera(sp) {
+  if (mode !== 'fps') return 'front';
+  camera.getWorldDirection(camDirV);
+  let fx = camDirV.x, fz = camDirV.z;
+  const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
+  const F = sp.userData.faceVec || { x: 1, z: 0 };
+  const toward = -(F.x * fx + F.z * fz);      // >0：角色朝向镜头
+  const right = F.x * (-fz) + F.z * fx;      // >0：角色朝向画面右侧
+  const d = Math.atan2(right, toward) * 180 / Math.PI;
+  if (d >= -45 && d < 45) return 'front';
+  if (d >= 45 && d < 135) return 'right';
+  if (d >= 135 || d < -135) return 'back';
+  return 'left';
+}
+function updateBillboardDirs() {
+  for (const sp of actorSprites) {
+    const u = sp.userData;
+    if (!u || !u.isActorBody) continue;
+    const dir = faceDirForCamera(sp);
+    if (dir !== u.dir) {
+      u.dir = dir;
+      sp.material.map = actorTex(u.spriteId, dir);
+      sp.material.needsUpdate = true;
+    }
+  }
+}
+
 /* ---------- 渲染循环 ---------- */
 const clock = new THREE.Clock();
 let debugTick = 0;
@@ -716,6 +768,9 @@ function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (loaded) {
     if (mode === 'fps') updateFps(dt);
+    // 防止 keyup 丢失（切焦点/锁鼠标）导致某个方向键卡住、角色一直自己走
+    if (keys.size && lastKeyAt && performance.now() - lastKeyAt > 1800) keys.clear();
+    updateBillboardDirs();
     renderer.render(scene, camera);
     if ((++debugTick % 12) === 0) {
       document.body.dataset.h3d = JSON.stringify({ mode, fp: { x: +fp.x.toFixed(3), z: +fp.z.toFixed(3), yaw: +fp.yaw.toFixed(3) }, orbit: { theta: +orbit.theta.toFixed(3), phi: +orbit.phi.toFixed(3), radius: +orbit.radius.toFixed(2) }, keys: [...keys], pad: [...padKeys], locked: document.pointerLockElement === canvas, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
@@ -732,8 +787,10 @@ window.__house3d = {
       colliders: colliders.length,
       orbit: { theta: orbit.theta, phi: orbit.phi, radius: orbit.radius, target: orbit.target.toArray() },
       fp: { x: fp.x, z: fp.z, yaw: fp.yaw, pitch: fp.pitch },
+      keys: [...keys], pad: [...padKeys],
       camera: camera.position.toArray(),
       fov: camera.fov,
+      actors: actorSprites.map((sp) => ({ id: sp.userData.actorId, dir: sp.userData.dir, sprite: sp.userData.spriteId, tex: sp.material.map && sp.material.map.image && sp.material.map.image.currentSrc || '' })),
       renderer: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }
     };
   },
