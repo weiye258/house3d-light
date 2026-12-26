@@ -122,7 +122,7 @@ const EMBED = QS.get('embed') === '1';
 const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
 const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
 const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
-const ASSET_V = QS.get('v') || '1.49';
+const ASSET_V = QS.get('v') || '1.51';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
 if (EMBED_ROAM) document.body.classList.add('embed-roam');

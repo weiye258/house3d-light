@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.49';
-const MANIFEST_VERSION = '1.49.0';
+const VERSION = '1.51';
+const MANIFEST_VERSION = '1.51.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -276,21 +276,86 @@ function getLore(ctx) {
     return v;
 }
 
+// 当前群聊里的真实成员（不含玩家自己）：room = 酒馆群聊，成员以角色卡为准
+function rosterCards(ctx) {
+    if (!ctx || !ctx.groupId) return [];
+    return cards(ctx).filter(c => c && c.inGroup && !c.isUser && c.name);
+}
+
 function defaultState(ctx) {
     const cs = cards(ctx);
-    const me = cs[0] || { name: '我' };
-    const bot = cs.find(c => !c.isUser) || { name: '角色' };
+    const me = cs.find(c => c.isUser) || cs[0] || { name: '我' };
+    const members = rosterCards(ctx);
+    const bots = members.length ? members : [cs.find(c => !c.isUser) || { name: '角色' }];
     const lib = P();
     const mapId = getMapId(ctx);
+    const actors = [];
     const s1 = (lib && lib.suggestSpot) ? lib.suggestSpot(mapId, '客厅', 0) : { room: '客厅', x: 210, y: 190 };
-    const s2 = (lib && lib.suggestSpot) ? lib.suggestSpot(mapId, '厨房', 1) : { room: '厨房', x: 620, y: 130 };
-    return {
-        clock: '20:30',
-        actors: [
-            { id: 'a1', name: me.name, cardId: me.id, avatar: me.avatar, room: s1.room, x: s1.x, y: s1.y, facing: 20 },
-            { id: 'a2', name: bot.name, cardId: bot.id, avatar: bot.avatar, room: s2.room, x: s2.x, y: s2.y, facing: 200 },
-        ],
-    };
+    actors.push({ id: 'a1', name: me.name, cardId: me.id, avatar: me.avatar, room: s1.room, x: s1.x, y: s1.y, facing: 20 });
+    bots.forEach((bot, k) => {
+        const sp = (lib && lib.suggestSpot)
+            ? lib.suggestSpot(mapId, k === 0 ? '厨房' : '客厅', k + 1)
+            : { room: k === 0 ? '厨房' : '客厅', x: k === 0 ? 620 : 340, y: k === 0 ? 130 : 150 };
+        actors.push({
+            id: 'a' + (k + 2), name: bot.name, cardId: bot.id || '', avatar: bot.avatar || '',
+            room: sp.room, x: sp.x, y: sp.y, facing: k === 0 ? 200 : 180,
+        });
+    });
+    return { clock: '20:30', actors };
+}
+
+// 房间绑定的是酒馆群聊：群成员变化（或旧存档里只有「我 + 角色」占位时）自动把
+// 真实群成员补进房间，替换默认占位「角色」，并记住本次群成员指纹，避免用户手动删除后被反复加回。
+function reconcileRosterActors(ctx, st) {
+    try {
+        if (!ctx || !ctx.groupId || !st || !Array.isArray(st.actors)) return false;
+        const members = rosterCards(ctx);
+        if (!members.length) return false;
+        const sig = String(ctx.groupId) + '::' + members.map(c => c.name).slice().sort().join('|');
+        if (st.rosterSig === sig) return false;
+        const cs = cards(ctx);
+        const userCard = cs.find(c => c.isUser) || null;
+        const memberNames = new Set(members.map(c => String(c.name)));
+        const userNames = new Set([ctx.name1, userCard && userCard.name].filter(Boolean).map(String));
+        if (!memberNames.has('我')) userNames.add('我'); // 旧存档里玩家叫「我」；若群成员里真有叫「我」的角色卡则不混用
+        const knownNames = new Set(cs.map(c => String(c.name)));
+        const isPlayer = (a) => a && (a.id === 'a1' || userNames.has(String(a.name || '')));
+        // 旧版默认存档留下的空壳角色（名字是「角色」之类，没有绑定任何角色卡）
+        const placeholders = st.actors.filter(a => a && !isPlayer(a)
+            && !memberNames.has(String(a.name || ''))
+            && !a.cardId && !a.avatar
+            && !knownNames.has(String(a.name || '')));
+        const lib = P();
+        const mapId = getMapId(ctx);
+        let ph = 0;
+        let changed = false;
+        for (const c of members) {
+            if (st.actors.some(a => a && a.name === c.name)) continue;
+            if (ph < placeholders.length) {
+                const a = placeholders[ph++];
+                a.name = c.name;
+                a.cardId = c.id || '';
+                a.avatar = c.avatar || '';
+                changed = true;
+            } else {
+                const n = st.actors.length;
+                const sp = (lib && lib.suggestSpot) ? lib.suggestSpot(mapId, '客厅', n) : { room: '客厅', x: 340, y: 150 };
+                st.actors.push({
+                    id: 'a' + Date.now().toString(36) + n, name: c.name, cardId: c.id || '', avatar: c.avatar || '',
+                    room: sp.room, x: sp.x, y: sp.y, facing: 180,
+                });
+                changed = true;
+            }
+        }
+        while (ph < placeholders.length) {
+            const dead = placeholders[ph++];
+            st.actors = st.actors.filter(a => a !== dead);
+            changed = true;
+        }
+        st.rosterSig = sig;
+        void saveNow(ctx);
+        return changed;
+    } catch (e) { return false; }
 }
 
 function getState(ctx) {
@@ -318,6 +383,7 @@ function getState(ctx) {
         if (force) st.mapRev[revKey] = rev;
         if (moved || force) void saveNow(ctx);
     }
+    reconcileRosterActors(ctx, st);
     return st;
 }
 

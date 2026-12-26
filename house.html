@@ -213,7 +213,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.49';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.51';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -1649,9 +1649,9 @@ function renderControls() {
   $('viewer').innerHTML = opts; if (viewerId) $('viewer').value = viewerId;
   $('speaker').innerHTML = opts; if (speakerId) $('speaker').value = speakerId;
   const mine = Object.values(roomGroups);
-  const inGroupCount = cards.filter(c => c.inGroup).length;
+  const inGroupCount = cards.filter(c => c.inGroup).length + (cards.some(c => c.isUser) ? 1 : 0);
   const gopts = '<option value="">（单聊 · 未绑定房间）</option>' + groups.map(g =>
-    '<option value="'+esc(g.id)+'">'+esc(g.name)+(mine.includes(g.id)?' ·房间':'')+'（'+((g.id === activeGroupId && inGroupCount) || g.members.length || 0)+'人）</option>').join('');
+    '<option value="'+esc(g.id)+'">'+esc(g.name)+(mine.includes(g.id)?' ·房间':'')+'（'+((g.id === activeGroupId && inGroupCount) || (g.members.length + 1) || 0)+'人）</option>').join('');
   $('group-pick').innerHTML = gopts; $('group-pick').value = activeGroupId;
   const used = new Set(state.actors.map(a => a.name));
   const pickable = activeGroupId ? cards.filter(c => c.isUser || c.inGroup) : cards;
