@@ -130,7 +130,7 @@ const EMBED = QS.get('embed') === '1';
 const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
 const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
 const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
-const ASSET_V = QS.get('v') || '1.59';
+const ASSET_V = QS.get('v') || '1.60';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
 if (EMBED_ROAM) document.body.classList.add('embed-roam');
@@ -145,15 +145,25 @@ const NAV = { minX: -3.72, maxX: 3.72, minZ: -4.88, maxZ: 4.88 };
 const SPAWN = { x: -1.19, z: 3.37, yaw: -0.34, pitch: 0 };
 
 const stage = $('stage');
+// 按画布面积限制总像素预算，而不是只按 devicePixelRatio 封顶：
+// 1080p/2K/4K 全屏时高 DPR 的像素量会翻几倍，显卡（尤其核显/手机）扛不住；预算内优先保清晰，超了自动降采样
+const QUALITY_BUDGET = IS_COARSE ? 1.25e6 : 3.0e6;
+let prScale = 1; // 自适应降级倍率：持续掉帧时再往下压
+function pickPixelRatio(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  const cap = Math.min(dpr, IS_COARSE ? 1 : 1.5);
+  const budgetCap = Math.sqrt(QUALITY_BUDGET / Math.max(1, w * h));
+  return Math.max(0.6, Math.min(cap, budgetCap) * prScale);
+}
 const renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1 : 1.5));
+renderer.setPixelRatio(pickPixelRatio(window.innerWidth, window.innerHeight));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.16;
 renderer.shadowMap.enabled = !IS_COARSE;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // 比 PCFSoft 少很多采样，静态烘焙下观感差别很小
 // 太阳和家具都是静止的：阴影贴图只烘一次，不要每帧把 33 万面重画进 shadow map
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
@@ -166,9 +176,9 @@ const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 
 /* ---------- 灯光 ---------- */
-const hemi = new THREE.HemisphereLight(0xfff5e8, 0x3b4354, 1.45);
+const hemi = new THREE.HemisphereLight(0xfff5e8, 0x3b4354, 1.68);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0dc, 2.1);
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.15);
 sun.position.set(3.6, 6.5, 4.2);
 if (renderer.shadowMap.enabled) {
   sun.castShadow = true;
@@ -183,9 +193,8 @@ scene.add(sun);
 const fill = new THREE.DirectionalLight(0xbcd6ff, 0.55);
 fill.position.set(-4, 4.5, -3);
 scene.add(fill);
-const warm = new THREE.PointLight(0xffd9a0, 5.5, 6.5, 2);
-warm.position.set(0.2, 2.2, 0.4);
-scene.add(warm);
+// 原来还有一盏中心暖色点光源：每像素多跑一遍完整光照计算，核显/手机开销很明显。
+// 改成半球光补亮度，画面观感接近但少一盏实时灯。
 
 /* ---------- 状态 ---------- */
 let loaded = false;
@@ -316,7 +325,8 @@ function setupMaterials(root) {
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (!m) continue;
-      m.side = THREE.DoubleSide;
+      // 不透明家具都是封闭网格，单面渲染即可；双面会让背面三角形也参与光栅化，白白多画一倍
+      m.side = (ex.transparent || m.transparent) ? THREE.DoubleSide : THREE.FrontSide;
       if (typeof m.roughness === 'number') m.roughness = ex.transparent ? 0.18 : 0.84;
       if (typeof m.metalness === 'number') m.metalness = ex.transparent ? 0.08 : 0.02;
       if (ex.transparent || m.transparent) {
@@ -434,8 +444,8 @@ function updateFps(dt) {
     const fx = -Math.sin(fp.yaw), fz = -Math.cos(fp.yaw);
     const rx = Math.cos(fp.yaw), rz = -Math.sin(fp.yaw);
     moveFp((fx * f + rx * s) * sp, (fz * f + rz * s) * sp);
+    applyFpCamera(); // 只有真的在走才更新相机矩阵（转头由 pointermove 负责）
   }
-  applyFpCamera();
 }
 
 /* 嵌入漫游：把“我”在 3D 里的位置/朝向回传父页，父页换算回地图坐标并写入场景存档 */
@@ -754,6 +764,7 @@ window.addEventListener('message', (ev) => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   if (loaded && mode === 'fps') applyFpCamera(); else camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pickPixelRatio(window.innerWidth, window.innerHeight));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (loaded && mode !== 'fps') applyOrbit();
   sceneRev++;
@@ -790,6 +801,7 @@ function updateBillboardDirs() {
 /* ---------- 渲染循环 ---------- */
 const clock = new THREE.Clock();
 let debugTick = 0;
+let lastRenderAt = 0, slowStreak = 0;
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (loaded) {
@@ -810,6 +822,20 @@ function tick() {
     ].join('|');
     if (viewKey !== lastViewKey) {
       lastViewKey = viewKey;
+      // 自适应画质：连续交互（拖拽/走路/同步）时如果一帧明显超过 ~36ms，就逐级降一点分辨率
+      const nowMs = performance.now();
+      const gap = lastRenderAt ? nowMs - lastRenderAt : 0;
+      lastRenderAt = nowMs;
+      if (gap > 0 && gap < 200 && gap > 36) slowStreak++;
+      else if (slowStreak > 0) slowStreak--;
+      if (slowStreak >= 12 && prScale > 0.72) {
+        prScale = Math.max(0.72, prScale * 0.85);
+        slowStreak = 0;
+        renderer.setPixelRatio(pickPixelRatio(window.innerWidth, window.innerHeight));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        sceneRev++;
+        if (!EMBED) toast('已自动降低一点画质保持流畅', 1600);
+      }
       updateBillboardDirs();
       renderer.render(scene, camera);
       if ((++debugTick % 12) === 0 || debugTick === 1) {

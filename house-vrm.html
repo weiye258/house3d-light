@@ -297,7 +297,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.59';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.60';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（3D 版不使用；只给旧 2D 绘制用）
