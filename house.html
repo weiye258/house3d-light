@@ -160,6 +160,7 @@
         <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
         <label>家具锚点半径<input id="cfg-anchorRadius" type="number" step="10"></label>
         <label>行走速度<input id="cfg-walkSpeed" type="number" step="5" min="20" max="400" title="我的小人在 2.5D 地图里的行走速度（px/s；理想公寓约 78px/m）"></label>
+        <label>转身速度<input id="cfg-turnSpeed" type="number" step="30" min="30" max="1080" title="我的小人转向时的平滑转身速度（°/s）；数值越小转视角越慢越柔"></label>
       </div>
     </details>
   </div>
@@ -192,7 +193,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.42';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.44';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -245,7 +246,7 @@ let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
 let state = { clock:'20:30', actors:[] };
 let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
 let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
-let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110 };
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110, turnSpeed:240 };
 let lore = '', overview = [];
 let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
 let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
@@ -1432,7 +1433,21 @@ const WALK_KEYS = {
   KeyW:'up', ArrowUp:'up', KeyS:'down', ArrowDown:'down',
   KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
 };
-const walk = { held:new Set(), active:false, raf:0, lastT:0, lastRender:0, dirty:false, touched:false, run:false };
+const walk = { held:new Set(), active:false, raf:0, lastT:0, lastRender:0, dirty:false, touched:false, run:false, targetFacing:null };
+const normDeg = (a) => ((Number(a) || 0) % 360 + 360) % 360;
+const angDiff = (target, cur) => ((target - cur + 540) % 360) - 180;
+// 平滑转身：朝目标角度取最短弧，指数缓动收尾 + 最大角速度限制（默认 240°/s），不再瞬间弹视角
+function stepFacing(a, targetDeg, dt) {
+  const rate = Math.max(30, Number(cfg.turnSpeed) || 240);
+  const cur = normDeg(a.facing);
+  const diff = angDiff(targetDeg, cur);
+  if (Math.abs(diff) <= 0.05) { a.facing = normDeg(targetDeg); return; }
+  let step = diff * (1 - Math.exp(-14 * dt));
+  const maxStep = rate * dt;
+  if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
+  if (Math.abs(diff) < 0.6) step = diff;
+  a.facing = normDeg(cur + step);
+}
 function walkTokenDir(tok) {
   if (tok.startsWith('pad:')) return tok.slice(4);
   return WALK_KEYS[tok] || '';
@@ -1468,7 +1483,7 @@ function renderWalkVisual() {
 }
 function stopWalk(save) {
   if (walk.raf) { cancelAnimationFrame(walk.raf); walk.raf = 0; }
-  walk.active = false; walk.lastT = 0; walk.lastRender = 0; walk.run = false;
+  walk.active = false; walk.lastT = 0; walk.lastRender = 0; walk.run = false; walk.targetFacing = null;
   if (walk.held.size) walk.held.clear();
   if (walk.dirty) {
     walk.dirty = false;
@@ -1491,7 +1506,7 @@ function ensureWalk() {
   }
   walk.touched = true;
   if (!walk.active) {
-    walk.active = true; walk.lastT = 0; walk.lastRender = 0;
+    walk.active = true; walk.lastT = 0; walk.lastRender = 0; walk.targetFacing = null;
     walk.raf = requestAnimationFrame(walkFrame);
   }
   renderWalkVisual();
@@ -1500,20 +1515,42 @@ function ensureWalk() {
 function walkFrame(now) {
   if (!walk.active) return;
   const me = myActor();
-  const dir = walkInputDir();
-  if (!me || !dir) { stopWalk(true); return; }
+  if (!me) { stopWalk(true); return; }
   const dt = walk.lastT ? Math.min(0.05, Math.max(0.001, (now - walk.lastT) / 1000)) : 0.016;
   walk.lastT = now;
+  const dir = walkInputDir();
+  let changed = false;
+  if (!dir) {
+    // 松开按键后先把最后一段转身平滑转完，再保存退出，避免急停/半截朝向
+    if (walk.targetFacing != null) {
+      const before = normDeg(me.facing);
+      stepFacing(me, walk.targetFacing, dt);
+      if (Math.abs(angDiff(me.facing, before)) > 0.001) { walk.dirty = true; changed = true; }
+      if (Math.abs(angDiff(walk.targetFacing, me.facing)) <= 0.2) { me.facing = normDeg(walk.targetFacing); walk.targetFacing = null; }
+    }
+    if (walk.targetFacing == null) {
+      if (changed && now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
+      stopWalk(true); return;
+    }
+    if (now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
+    walk.raf = requestAnimationFrame(walkFrame);
+    return;
+  }
   const speed = Math.max(20, Number(cfg.walkSpeed) || 110) * (walk.run ? 1.8 : 1);
   const dist = speed * dt;
   const res = (P && P.moveActorStep) ? P.moveActorStep(me, dir.x * dist, dir.y * dist, mapId, { radius: 7 }) : null;
   if (res && res.moved) {
     me.x = res.x; me.y = res.y;
     if (res.room) me.room = res.room;
-    if (res.facing != null) me.facing = res.facing;
-    walk.dirty = true;
+    walk.dirty = true; changed = true;
   }
-  if (now - walk.lastRender >= 33) { walk.lastRender = now; renderWalkVisual(); }
+  // 移动时朝实际移动方向；被墙/家具挡住时朝按键方向原地平滑转身
+  const targetDeg = (res && res.moved) ? res.facing : normDeg(Math.atan2(dir.y, dir.x) * 180 / Math.PI);
+  walk.targetFacing = targetDeg;
+  const beforeF = normDeg(me.facing);
+  stepFacing(me, targetDeg, dt);
+  if (Math.abs(angDiff(me.facing, beforeF)) > 0.001) { walk.dirty = true; changed = true; }
+  if (changed && now - walk.lastRender >= 15) { walk.lastRender = now; renderWalkVisual(); }
   walk.raf = requestAnimationFrame(walkFrame);
 }
 window.addEventListener('keydown', (e) => {
@@ -1531,7 +1568,9 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.key === 'Shift') walk.run = false;
   if (!WALK_KEYS[e.code]) return;
-  if (walk.held.delete(e.code) && !walk.held.size) stopWalk(true);
+  if (walk.held.delete(e.code) && !walk.held.size) {
+    if (!walk.active) stopWalk(true); // 行走循环还在跑时，由下一帧转完剩余角度再自动保存
+  }
 });
 window.addEventListener('blur', () => { if (walk.held.size || walk.active) stopWalk(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (walk.held.size || walk.active)) stopWalk(true); });
@@ -1546,7 +1585,9 @@ document.querySelectorAll('#walk-pad button[data-walk]').forEach((btn) => {
     ensureWalk();
   };
   const release = () => {
-    if (walk.held.delete(tok) && !walk.held.size) stopWalk(true);
+    if (walk.held.delete(tok) && !walk.held.size) {
+      if (!walk.active) stopWalk(true);
+    }
   };
   btn.addEventListener('pointerdown', press);
   btn.addEventListener('pointerup', release);
