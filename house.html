@@ -184,7 +184,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.39';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.40';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -754,7 +754,7 @@ function fpvShade(hex, k) {
 function drawFirstPerson() {
   const cv = $('fpv-canvas'); if (!cv) return;
   const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height;
-  const a = state.actors.find(x => x.id === selectedId) || state.actors.find(x => x.id === viewerId) || state.actors[0];
+  const a = state.actors.find(x => x.id === viewerId) || state.actors.find(x => x.id === selectedId) || state.actors[0];
   const nameEl = $('fpv-name');
   if (nameEl) nameEl.textContent = a ? (a.name + ' · ' + Math.round(((Number(a.facing) || 0) + 360) % 360) + '°') : '（无角色）';
   const sky = ctx.createLinearGradient(0, 0, 0, H);
