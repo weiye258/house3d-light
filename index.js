@@ -4,13 +4,15 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.57';
-const MANIFEST_VERSION = '1.57.0';
+const VERSION = '1.58';
+const MANIFEST_VERSION = '1.58.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
 const LOG_ENDPOINT = '/api/plugins/house-state-log/perception';
 const DEFAULT_RES_BASE = 'http://127.0.0.1:8752';
+const DEFAULT_RES_PORT = 8752;
+const RES_PLUGIN_API = '/api/plugins/house-state-3d-res';
 const VRM_FILE_RE = /^[A-Za-z0-9_.\-]+\.vrm$/;
 const IN_CHAT = 1;           // extension_prompt_types.IN_CHAT (SillyTavern 1.18)
 const ROLE_SYSTEM = 0;       // extension_prompt_roles.SYSTEM
@@ -68,6 +70,52 @@ function getResBase(ctx) {
     const s = store(ctx);
     const raw = s && typeof s.resBase === 'string' ? s.resBase.trim() : '';
     return (raw || DEFAULT_RES_BASE).replace(/\/+$/, '');
+}
+
+function normResPort(v) {
+    const n = Number(v);
+    return (Number.isFinite(n) && n >= 1024 && n <= 65535) ? Math.round(n) : DEFAULT_RES_PORT;
+}
+
+// 手机目录：house-state-3d 资源包所在目录（和 Live2D/VRM 桌宠的「桌宠目录」同款设计）
+function getResDir(ctx) {
+    const s = store(ctx);
+    return s && typeof s.resDir === 'string' ? s.resDir.trim() : '';
+}
+function getResPort(ctx) {
+    const s = store(ctx);
+    return normResPort(s && s.resPort);
+}
+
+async function resPluginReq(pathname, method, body) {
+    try {
+        const ctx = ctxNow();
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, ctx && ctx.getRequestHeaders ? ctx.getRequestHeaders() : {});
+        const r = await fetch(RES_PLUGIN_API + pathname, {
+            method: method || 'GET',
+            headers,
+            credentials: 'same-origin',
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        let j = null;
+        try { j = await r.json(); } catch (e) {}
+        if (!r.ok) return Object.assign({ ok: false, httpStatus: r.status, error: (j && (j.error || j.message)) || ('HTTP ' + r.status) }, j || {});
+        return j || { ok: false, error: '资源服务插件返回空响应' };
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
+}
+
+function resPluginStatusText(st) {
+    if (!st || !st.ok) {
+        if (st && st.httpStatus === 404) return '资源服务：未连接（酒馆未加载 house-state-3d-res 服务端插件；把插件放到 plugins/ 后重启酒馆）';
+        return '资源服务：未连接' + (st && st.error ? '（' + st.error + '）' : '（服务端插件无响应）');
+    }
+    const how = st.owned ? '酒馆已拉起' : (st.external ? '已有服务在运行' : '未运行');
+    const dir = st.resolvedResDir || st.resDir || '（未找到目录）';
+    let t = '资源服务：' + (st.running ? '运行中 · ' + how : '未运行') + (st.pid ? ' · PID ' + st.pid : '') + ' · 端口 ' + st.port + ' · 目录 ' + dir;
+    if (st.error) t += ' · ' + st.error;
+    return t;
 }
 
 // 把原独立 house-state-3d 插件里绑定的 VRM 模型按角色名迁到合并后的存档（只补空值，不覆盖已选）
@@ -1350,11 +1398,18 @@ function mountUi() {
         '    <span id="house-state-map-desc" class="house-state-hint" style="margin:0"></span>' +
         '  </div>' +
         '  <div class="house-state-bar">' +
+        '    <label>手机目录（3D 资源包） <input type="text" id="house-state-res-dir" class="text_pole" style="width:300px;max-width:100%" placeholder="留空自动查找（如 /storage/emulated/0/house-state-3d）" title="house-state-3d 资源包在手机/电脑上的目录（里面要有 server.js、models、map）。手机/平板放共享存储时填绝对路径，例如 /storage/emulated/0/house-state-3d，Termux 需先 termux-setup-storage 授权" autocomplete="off" spellcheck="false"></label>' +
+        '    <label>端口 <input type="number" id="house-state-res-port" class="text_pole" min="1024" max="65535" step="1" style="width:86px" placeholder="8752" title="3D 资源服务端口，默认 8752"></label>' +
+        '    <button type="button" class="menu_button" id="house-state-res-plugin-save" title="保存手机目录和端口；酒馆加载了 house-state-3d-res 服务端插件时会用酒馆的 node 自动拉起资源服务">保存并启动</button>' +
+        '    <button type="button" class="menu_button" id="house-state-res-plugin-restart" title="重启由酒馆拉起的 3D 资源服务（外部已有服务不动）">重启资源服务</button>' +
+        '    <span id="house-state-res-plugin-status" class="house-state-hint" style="margin:0"></span>' +
+        '  </div>' +
+        '  <div class="house-state-bar">' +
         '    <label>手机地址（VRM 资源） <input type="text" id="house-state-res" class="text_pole" style="width:230px" placeholder="http://127.0.0.1:8752" title="手机 Termux 运行 start-termux.sh 后的地址：手机本机填 http://127.0.0.1:8752；电脑连手机填 http://手机局域网IP:8752" autocomplete="off" spellcheck="false"></label>' +
-        '    <button type="button" class="menu_button" id="house-state-res-save">保存并应用</button>' +
+        '    <button type="button" class="menu_button" id="house-state-res-save">保存地址</button>' +
         '    <span id="house-state-res-status" class="house-state-hint" style="margin:0"></span>' +
         '  </div>' +
-        '  <div class="house-state-hint">手机地址 = 手机 Termux 上 VRM 资源服务的地址（默认 <code>http://127.0.0.1:8752</code>；电脑连手机时填电脑能访问到的 <code>http://手机IP:8752</code>，手机自身仍可用 127.0.0.1）。地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。VRM 3D 公寓与 2D 副屏共用同一份角色位置/朝向、世界观、规则和群聊存档，可同时打开。</div>' +
+        '  <div class="house-state-hint">手机目录 = house-state-3d 资源包所在目录（里面要有 <code>server.js</code>、<code>models</code>、<code>map</code>）；和 Live2D/VRM 桌宠的「桌宠目录」一样，手机/平板放共享存储根目录时填绝对路径（如 <code>/storage/emulated/0/house-state-3d</code>，Termux 需先 <code>termux-setup-storage</code> 授权；留空自动查找同款位置）。酒馆加载了服务端插件时，点「保存并启动」由酒馆自动拉起资源服务（手机不需要再手动跑 <code>start-termux.sh</code>）；手机地址 = 该服务地址（默认 <code>http://127.0.0.1:8752</code>；电脑连手机时填电脑能访问到的 <code>http://手机IP:8752</code>，手机自身仍可用 127.0.0.1）。地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。VRM 3D 公寓与 2D 副屏共用同一份角色位置/朝向、世界观、规则和群聊存档，可同时打开。</div>' +
         '  <div id="house-state-error" class="house-state-error"></div>' +
         '  <details class="house-state-details" open><summary>查看本插件注入给模型的完整规则（世界观 + 发声协议 + 空间感知；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>' +
         '    <textarea id="house-state-preview" class="text_pole house-state-preview" rows="16" readonly></textarea>' +
@@ -1432,6 +1487,70 @@ function mountUi() {
             if (houseVrmPopup && !houseVrmPopup.closed) houseVrmPopup.postMessage({ module: MODULE, type: 'res:changed', resBase: base }, location.origin);
         } catch (e) {}
     });
+    // ---- 手机目录 / 端口 / 资源服务插件（和 Live2D/VRM 桌宠的「桌宠目录」同款） ----
+    const resDirInput = drawer.querySelector('#house-state-res-dir');
+    const resPortInput = drawer.querySelector('#house-state-res-port');
+    const resPluginStatusEl = drawer.querySelector('#house-state-res-plugin-status');
+    const resPluginSave = drawer.querySelector('#house-state-res-plugin-save');
+    const resPluginRestart = drawer.querySelector('#house-state-res-plugin-restart');
+    if (resDirInput) resDirInput.value = getResDir(ctx);
+    if (resPortInput) resPortInput.value = String(getResPort(ctx));
+    const applyResBaseToUi = (base) => {
+        const c2 = ctxNow();
+        const s2 = store(c2);
+        if (s2 && base) s2.resBase = base;
+        if (resInput && base) resInput.value = base;
+        if (resStatus && base) resStatus.textContent = resBaseLabel(base);
+        if (base) void saveNow(c2);
+        try {
+            if (base && houseVrmPopup && !houseVrmPopup.closed) houseVrmPopup.postMessage({ module: MODULE, type: 'res:changed', resBase: base }, location.origin);
+        } catch (e) {}
+    };
+    const refreshResPluginStatus = async (syncInputs) => {
+        let r = await resPluginReq('/status', 'GET');
+        // 插件刚安装/刚重启时 state.json 可能还是空的：把扩展里已保存的手机目录同步给插件
+        const localDir = getResDir(ctxNow());
+        if (r && r.ok && localDir && !r.resDir) {
+            const r2 = await resPluginReq('/config', 'POST', { enabled: true, resDir: localDir, port: getResPort(ctxNow()) });
+            if (r2 && r2.ok) r = r2;
+        }
+        if (syncInputs && r && r.ok) {
+            if (resDirInput) {
+                if (!resDirInput.value && r.resDir) resDirInput.value = r.resDir;
+                resDirInput.placeholder = r.resolvedResDir ? ('自动：' + r.resolvedResDir) : '留空自动查找（如 /storage/emulated/0/house-state-3d）';
+            }
+            if (resPortInput && !resPortInput.value) resPortInput.value = String(r.port || DEFAULT_RES_PORT);
+        }
+        if (resPluginStatusEl) resPluginStatusEl.textContent = resPluginStatusText(r);
+        return r;
+    };
+    if (resPluginSave) resPluginSave.addEventListener('click', async () => {
+        const c2 = ctxNow();
+        const s2 = store(c2);
+        const dir = String((resDirInput && resDirInput.value) || '').trim();
+        const port = normResPort(resPortInput && resPortInput.value);
+        if (resPortInput) resPortInput.value = String(port);
+        if (s2) { s2.resDir = dir; s2.resPort = port; }
+        void saveNow(c2);
+        if (resPluginStatusEl) resPluginStatusEl.textContent = '正在保存并启动资源服务...';
+        const r = await resPluginReq('/config', 'POST', { enabled: true, resDir: dir, port });
+        if (r && r.ok) {
+            if (resDirInput) {
+                if (r.resDir !== undefined) resDirInput.value = r.resDir || '';
+                resDirInput.placeholder = r.resolvedResDir ? ('自动：' + r.resolvedResDir) : '留空自动查找（如 /storage/emulated/0/house-state-3d）';
+            }
+            // 资源服务在本机/手机本机启动时，手机地址同步到该端口（用户单独填了局域网地址则仍可手动改回）
+            if (r.base) applyResBaseToUi(r.base);
+        }
+        if (resPluginStatusEl) resPluginStatusEl.textContent = (r && r.ok) ? resPluginStatusText(r) : ('已保存手机目录；' + resPluginStatusText(r));
+    });
+    if (resPluginRestart) resPluginRestart.addEventListener('click', async () => {
+        if (resPluginStatusEl) resPluginStatusEl.textContent = '正在重启资源服务...';
+        const r = await resPluginReq('/restart', 'POST', {});
+        if (r && r.ok && r.base) applyResBaseToUi(r.base);
+        if (resPluginStatusEl) resPluginStatusEl.textContent = resPluginStatusText(r);
+    });
+    void refreshResPluginStatus(true);
     drawer.querySelector('#house-state-vrm-popup').addEventListener('click', () => {
         if (houseVrmPopup && !houseVrmPopup.closed) {
             try { houseVrmPopup.focus(); } catch (e) {}
