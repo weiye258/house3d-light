@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.47';
-const MANIFEST_VERSION = '1.47.0';
+const VERSION = '1.48';
+const MANIFEST_VERSION = '1.48.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -305,8 +305,9 @@ function getState(ctx) {
         const mapId = getMapId(ctx);
         const mp = lib.getMap ? lib.getMap(mapId) : null;
         const rev = (mp && mp.layoutRev) ? mp.layoutRev : 1;
+        const revKey = (mp && mp.geomId) ? mp.geomId : mapId;
         if (!st.mapRev || typeof st.mapRev !== 'object') st.mapRev = {};
-        const force = st.mapRev[mapId] !== rev; // 地图几何升级过：旧存档坐标全部重算，避免落在墙里
+        const force = st.mapRev[revKey] !== rev; // 地图几何升级过：旧存档坐标全部重算，避免落在墙里
         let moved = 0;
         st.actors = st.actors.map((a, i) => {
             const pos = lib.remapActorToMap(a, mapId, i, force);
@@ -314,7 +315,7 @@ function getState(ctx) {
             moved++;
             return Object.assign({}, a, { room: pos.room, x: pos.x, y: pos.y });
         });
-        if (force) st.mapRev[mapId] = rev;
+        if (force) st.mapRev[revKey] = rev;
         if (moved || force) void saveNow(ctx);
     }
     return st;
@@ -355,8 +356,9 @@ function remapStateToMap(state, mapId) {
     if (lib && lib.remapActorToMap) {
         const mp = lib.getMap ? lib.getMap(mapId) : null;
         const rev = (mp && mp.layoutRev) ? mp.layoutRev : 1;
+        const revKey = (mp && mp.geomId) ? mp.geomId : mapId;
         if (!state.mapRev || typeof state.mapRev !== 'object') state.mapRev = {};
-        state.mapRev[mapId] = rev;
+        state.mapRev[revKey] = rev;
         state.actors = state.actors.map((a, i) => {
             const pos = lib.remapActorToMap(a, mapId, i);
             if (pos.moved) moved++;

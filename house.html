@@ -12,9 +12,17 @@
   .topbar b { font-size:13px; }
   .spacer { flex:1; }
   .pill { background:#e8f2ee; color:#2c6258; border:1px solid #bcd9cf; border-radius:99px; padding:2px 9px; font-size:11px; }
-  .layout { display:grid; grid-template-columns:1.4fr 1fr; gap:8px; }
-  .map-wrap { background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .layout { display:grid; grid-template-columns:1.4fr 1fr; gap:8px; align-items:start; }
+  .map-wrap { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   #map { display:block; width:100%; height:auto; touch-action:none; user-select:none; }
+  .map3d-wrap { display:none; aspect-ratio:1000 / 620; background:#171b23; }
+  .map-wrap.mode3d { display:flex; flex-direction:column; align-self:stretch; }
+  .map-wrap.mode3d #map, .map-wrap.mode3d .legend { display:none; }
+  .map-wrap.mode3d .map3d-wrap { display:block; flex:1; min-height:420px; aspect-ratio:auto; }
+  .map3d-wrap iframe { display:block; width:100%; height:100%; border:0; background:#171b23; }
+  .map-view-switch { position:absolute; top:6px; right:6px; z-index:6; display:none; gap:4px; }
+  .map-view-switch button { background:rgba(255,253,249,.94); border-color:#cfc7b9; box-shadow:0 2px 8px rgba(0,0,0,.14); font-size:11px; padding:3px 8px; }
+  .map-view-switch button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .legend { display:flex; gap:10px; flex-wrap:wrap; padding:4px 8px; border-top:1px solid var(--line); color:var(--muted); font-size:10.5px; }
   .legend i { display:inline-block; width:14px; height:4px; vertical-align:middle; margin-right:3px; border-radius:2px; }
   .walk-pad { display:inline-flex; gap:2px; align-items:center; }
@@ -68,8 +76,12 @@
   .fpv-head { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); margin-bottom:4px; }
   .fpv-head b { color:var(--teal); }
   #fpv-canvas { display:block; width:auto; height:340px; max-width:100%; margin:0 auto; background:#dfe3e2; border-radius:3px; }
+  .fpv3d-frame { display:none; width:100%; height:340px; border:0; border-radius:3px; background:#171b23; }
+  .fpv-box.fpv3d #fpv-canvas { display:none; }
+  .fpv-box.fpv3d .fpv3d-frame { display:block; }
   .fpv-box.big { position:fixed; inset:4vh 8vw; z-index:9999; padding:8px 10px; background:#fffdf9; box-shadow:0 12px 50px rgba(0,0,0,.45); display:flex; flex-direction:column; }
   .fpv-box.big #fpv-canvas { width:auto; height:auto; max-width:100%; max-height:calc(92vh - 56px); margin:0 auto; }
+  .fpv-box.big .fpv3d-frame { height:calc(92vh - 92px); }
 </style>
 </head>
 <body>
@@ -116,6 +128,11 @@
       </span>
       <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
     </div>
+    <div class="map3d-wrap" id="map3d-wrap"><iframe id="map3d-frame" title="理想公寓 3D 场景"></iframe></div>
+    <div class="map-view-switch" id="map-view-switch">
+      <button type="button" id="btn-map3d" title="主地图切换为原版 3D 场景（拖动旋转 / 滚轮缩放 / 点小人选中）">3D 场景</button>
+      <button type="button" id="btn-map2d" title="主地图切换回 2.5D 平面图（拖动角色 / 看视线扇形）">2.5D 平面图</button>
+    </div>
   </div>
 
   <div class="editor">
@@ -132,8 +149,9 @@
     </div>
     <div id="sense-mini" class="box"></div>
     <div class="fpv-box" id="fpv-box">
-      <div class="fpv-head"><b>第一人称视角预览</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-3d" title="打开本地 Three.js 3D 简易版（原版公寓场景）">3D简易版</button><button type="button" id="fpv-big">放大</button></div>
+      <div class="fpv-head"><b>第一人称视角预览</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-3d-toggle" style="display:none" title="在 3D 实景和 2D 示意预览之间切换">2D 预览</button><button type="button" id="fpv-3d" title="在新标签页打开完整 3D 简易版（可选自由漫游）">单独打开</button><button type="button" id="fpv-big">放大</button></div>
       <canvas id="fpv-canvas" width="720" height="540"></canvas>
+      <iframe id="fpv3d-frame" class="fpv3d-frame" title="3D 第一人称预览"></iframe>
     </div>
 
     <h3>世界观 / 剧本设定（本房间独立）</h3>
@@ -194,7 +212,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.47';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.48';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -252,6 +270,7 @@ let lore = '', overview = [];
 let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
 let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
 let lastInitAt = 0;
+let mapView3d = false, fpvUse3d = false, map3dReady = false, fpv3dReady = false, map3dSrc = '', fpv3dSrc = '', sync3dQueued = false;
 
 const $ = (id) => document.getElementById(id);
 const parentTarget = () => (window.parent && window.parent !== window) ? window.parent : window.opener;
@@ -311,8 +330,16 @@ function applyMapGeometry(nextId, name, rooms, rects, walls, furniture) {
     mapRich = !!mp.rich;
   }
   cfg = Object.assign({}, cfg, { mapId });
+  if (changed) {
+    // 3D 地图默认展示 3D 场景；2.5D 公寓默认展示 2.5D 平面图，但第一人称预览默认用 3D 实景
+    mapView3d = mapId === 'apartment3d';
+    fpvUse3d = (mapId === 'apartment' || mapId === 'apartment3d');
+  } else if (mapId !== 'apartment' && mapId !== 'apartment3d') {
+    mapView3d = false; fpvUse3d = false;
+  }
   if (changed) drawBase();
   updateMapName();
+  try { sync3dUI(); } catch (e) {}
 }
 
 /* ---------------- 2.5D 等距投影渲染 ----------------
@@ -600,7 +627,7 @@ function drawRichBase(floor, scene, labels) {
     }
   });
   // 地毯 / 地垫：只画地板层，不影响碰撞与通行
-  if (mapId === 'apartment') {
+  if (mapRich) {
     const rugs = [
       [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.28)'],   // 客厅大地毯
       [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.22)'],   // 卧室床边垫
@@ -870,6 +897,108 @@ function spriteDirForFacing(facing) {
   return ['front', 'left', 'back', 'right'][Math.round(f / 90) % 4];
 }
 
+/* ---------------- 3D 场景（原版 scene.glb）嵌入同步 ----------------
+ * 物理坐标（78px/m）→ 3D 场景坐标：场景中心在 2.5D 地图 (500.05, 309.6)，x/z 方向与地图 x/y 同向
+ * （卧室/阳台在 +z，玄关/厨房在 -z，与原始 3D 场景的 PlayerPoint(-1.19, 3.37) 落在卧室一致）。
+ */
+const APT3D_M = 78, APT3D_CX = 500.05, APT3D_CY = 309.6;
+function to3dWorld(px, py) {
+  return { x: (Number(px) - APT3D_CX) / APT3D_M, z: (Number(py) - APT3D_CY) / APT3D_M };
+}
+function yaw3dForFacing(facing) {
+  const f = (Number(facing) || 0) * Math.PI / 180;
+  // 物理朝向 (cos f, sin f) = 3D 水平朝向 (dx, dz)；相机 forward = (-sin yaw, -cos yaw)
+  return Math.atan2(-Math.cos(f), -Math.sin(f));
+}
+function isApt3dMap() { return mapId === 'apartment' || mapId === 'apartment3d'; }
+function ensure3dFrame(which) {
+  if (which === 'map') {
+    if (!map3dSrc) {
+      map3dSrc = './house3d.html?embed=1&v=' + encodeURIComponent(MY_VERSION);
+      map3dReady = false;
+      $('map3d-frame').src = map3dSrc;
+    }
+  } else if (which === 'fpv') {
+    if (!fpv3dSrc) {
+      fpv3dSrc = './house3d.html?embed=1&fpv=1&v=' + encodeURIComponent(MY_VERSION);
+      fpv3dReady = false;
+      $('fpv3d-frame').src = fpv3dSrc;
+    }
+  }
+}
+function sync3dUI() {
+  const apt = isApt3dMap();
+  const wrap = document.querySelector('.map-wrap');
+  const sw = $('map-view-switch');
+  if (sw) sw.style.display = apt ? 'flex' : 'none';
+  if (wrap) wrap.classList.toggle('mode3d', apt && mapView3d);
+  if ($('btn-map3d')) $('btn-map3d').classList.toggle('on', !!mapView3d);
+  if ($('btn-map2d')) $('btn-map2d').classList.toggle('on', !mapView3d);
+  const use3dUi = apt && fpvUse3d;
+  const box = $('fpv-box');
+  if (box) box.classList.toggle('fpv3d', use3dUi);
+  const tg = $('fpv-3d-toggle');
+  if (tg) { tg.style.display = apt ? '' : 'none'; tg.textContent = fpvUse3d ? '2D 预览' : '3D 预览'; }
+  const ob = $('fpv-3d');
+  if (ob) ob.style.display = apt ? '' : 'none';
+  if (apt && mapView3d) ensure3dFrame('map');
+  if (use3dUi) ensure3dFrame('fpv');
+  if (apt) schedule3dSync();
+}
+function schedule3dSync() {
+  if (!isApt3dMap() || sync3dQueued) return;
+  if (!map3dReady && !fpv3dReady) return;
+  sync3dQueued = true;
+  requestAnimationFrame(() => { sync3dQueued = false; try { sync3dNow(); } catch (e) {} });
+}
+function sync3dNow() {
+  if (!isApt3dMap() || !state || !Array.isArray(state.actors)) return;
+  const sprAssign = SPR_IDS.length ? resolveSprites(state.actors) : {};
+  const actors = state.actors.map(a => {
+    const p = to3dWorld(a.x, a.y);
+    return {
+      id: a.id, name: a.name || '', x: +p.x.toFixed(3), z: +p.z.toFixed(3),
+      facing: Number(a.facing) || 0, dir: spriteDirForFacing(a.facing),
+      sprite: sprAssign[a.id] || '', selected: a.id === selectedId,
+    };
+  });
+  const va = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  let viewer = null;
+  if (va) {
+    const p = to3dWorld(va.x, va.y);
+    viewer = { id: va.id, x: +p.x.toFixed(3), z: +p.z.toFixed(3), yaw: +yaw3dForFacing(va.facing).toFixed(4), pitch: 0 };
+  }
+  const msg = {
+    source: 'house-state', type: 'h3d:sync', actors, viewerId,
+    viewer, eyeHeight: Number(cfg.eyeHeight) || 1.5, fpvFov: Number(cfg.fpvFov) || 88,
+  };
+  if (map3dReady) { try { $('map3d-frame').contentWindow.postMessage(msg, location.origin); } catch (e) {} }
+  if (fpv3dReady) { try { $('fpv3d-frame').contentWindow.postMessage(msg, location.origin); } catch (e) {} }
+}
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  const d = e.data || {};
+  if (d.source !== 'house3d') return;
+  if (d.type === 'h3d:ready') {
+    const mf = $('map3d-frame'), ff = $('fpv3d-frame');
+    if (mf && e.source === mf.contentWindow) { map3dReady = true; sync3dNow(); }
+    if (ff && e.source === ff.contentWindow) { fpv3dReady = true; sync3dNow(); }
+  } else if (d.type === 'h3d:select' && d.id) {
+    if (state.actors.some(a => a.id === d.id)) selectActor(d.id);
+  }
+});
+if ($('btn-map3d')) $('btn-map3d').addEventListener('click', () => {
+  if (!isApt3dMap()) return;
+  mapView3d = true; sync3dUI(); sync3dNow();
+});
+if ($('btn-map2d')) $('btn-map2d').addEventListener('click', () => {
+  mapView3d = false; sync3dUI();
+});
+if ($('fpv-3d-toggle')) $('fpv-3d-toggle').addEventListener('click', () => {
+  if (!isApt3dMap()) return;
+  fpvUse3d = !fpvUse3d; sync3dUI(); sync3dNow();
+});
+
 function drawActors() {
   const g = $('actors'); g.innerHTML = '';
   const defs = $('map').querySelector('defs');
@@ -1014,7 +1143,7 @@ function drawFirstPerson() {
     }
   });
   // 地毯/地垫（纯装饰，不参与碰撞）
-  const rugs = mapId === 'apartment' ? [
+  const rugs = mapRich ? [
     [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.26)'],
     [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.20)'],
     [536, 42, 610, 92, '#8fa3ab', '#6e858e', 'rgba(255,255,255,.18)'],
@@ -1584,6 +1713,7 @@ function render(full) {
   if (full) renderControls();
   drawOverlay(); drawActors();
   drawFirstPerson();
+  schedule3dSync();
   renderSenseMini();
   const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
   if (cur) selectedId = cur.id;
@@ -1962,7 +2092,7 @@ function renderWalkTip() {
 }
 // 行走时只重绘地图角色/视锥/第一人称/感知条，不重建下拉与聊天等整页 DOM，保持流畅
 function renderWalkVisual() {
-  drawOverlay(); drawActors(); drawFirstPerson(); renderSenseMini(); renderWalkTip();
+  drawOverlay(); drawActors(); drawFirstPerson(); schedule3dSync(); renderSenseMini(); renderWalkTip();
 }
 function stopWalk(save) {
   if (walk.raf) { cancelAnimationFrame(walk.raf); walk.raf = 0; }
@@ -2079,6 +2209,14 @@ document.querySelectorAll('#walk-pad button[data-walk]').forEach((btn) => {
 });
 
 /* ---------------- 初始化 ---------------- */
+// 独立预览可用 ?map=apartment3d / ?map=apartment 直接切地图（酒馆内由 init 消息决定）
+try {
+  const qmap = new URLSearchParams(location.search).get('map');
+  if (qmap && P && P.getMap) {
+    const mp = P.getMap(qmap);
+    applyMapGeometry(mp.id, mp.name, mp.rooms, mp.roomRects, mp.walls, mp.furniture);
+  }
+} catch (e) {}
 drawBase();
 try {
   const raw = localStorage.getItem(LS_KEY);

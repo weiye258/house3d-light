@@ -177,14 +177,20 @@
   }
   withDoors(HOUSE_MAP);
   withDoors(APARTMENT_MAP);
-  const MAPS = { house: HOUSE_MAP, apartment: APARTMENT_MAP };
-  const MAP_LIST = Object.keys(MAPS).map(k => ({ id: MAPS[k].id, name: MAPS[k].name, desc: MAPS[k].desc, rooms: MAPS[k].rooms.slice() }));
+  // 理想公寓 3D（原版场景）：与 2.5D 公寓共用同一套房间/墙体/家具几何，供剧本选择 3D 场景地图
+  const APARTMENT3D_MAP = Object.assign({}, APARTMENT_MAP, {
+    id: 'apartment3d',
+    geomId: 'apartment',
+    name: '理想公寓 3D（原版场景）',
+    desc: '与 2.5D 理想公寓共用同一套户型/房间/家具数据；在房屋剧本里用本地的原版 3D 场景（Three.js + scene.glb）显示与第一人称预览。',
+    view3d: true,
+  });
+  const MAPS = { house: HOUSE_MAP, apartment: APARTMENT_MAP, apartment3d: APARTMENT3D_MAP };
+  const MAP_LIST = Object.keys(MAPS).map(k => ({ id: MAPS[k].id, name: MAPS[k].name, desc: MAPS[k].desc, rooms: MAPS[k].rooms.slice(), view3d: !!MAPS[k].view3d }));
   const DEFAULT_MAP = 'house';
   function getMap(mapId) {
     const raw = String(mapId || DEFAULT_MAP);
-    // 旧存档可能还记着已下线的 3D 公寓，自动落回 2.5D 理想公寓
-    const k = raw === 'apartment3d' ? 'apartment' : raw;
-    return MAPS[k] || MAPS[DEFAULT_MAP];
+    return MAPS[raw] || MAPS[DEFAULT_MAP];
   }
   function mapOf(cfg) {
     if (typeof cfg === 'string') return getMap(cfg);
