@@ -61,6 +61,12 @@
   .overview summary { cursor:pointer; color:var(--teal); font-weight:700; font-size:11.5px; }
   #overview-list { margin:5px 0 0; font:11px/1.6 Consolas,"Microsoft YaHei",monospace; white-space:pre-wrap; word-break:break-word; background:#fbfaf7; border:1px solid #e7e1d7; border-radius:4px; padding:6px; }
   #overview-list span { display:block; }
+  .fpv-box { background:#f7f4ee; border:1px solid #e5dfd4; border-radius:4px; padding:5px 6px; }
+  .fpv-head { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .fpv-head b { color:var(--teal); }
+  #fpv-canvas { display:block; width:auto; height:340px; max-width:100%; margin:0 auto; background:#dfe3e2; border-radius:3px; }
+  .fpv-box.big { position:fixed; inset:4vh 8vw; z-index:9999; padding:8px 10px; background:#fffdf9; box-shadow:0 12px 50px rgba(0,0,0,.45); display:flex; flex-direction:column; }
+  .fpv-box.big #fpv-canvas { width:auto; height:auto; max-width:100%; max-height:calc(92vh - 56px); margin:0 auto; }
 </style>
 </head>
 <body>
@@ -118,6 +124,10 @@
       <span class="tip">每个角色单独保存立绘</span>
     </div>
     <div id="sense-mini" class="box"></div>
+    <div class="fpv-box" id="fpv-box">
+      <div class="fpv-head"><b>第一人称视角预览</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-big">放大</button></div>
+      <canvas id="fpv-canvas" width="720" height="540"></canvas>
+    </div>
 
     <h3>世界观 / 剧本设定（本房间独立）</h3>
     <textarea id="lore-text" class="lore" placeholder="填写本房间/群聊的世界观、背景、剧本规则…"></textarea>
@@ -174,7 +184,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.38';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.39';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -720,6 +730,205 @@ function drawActors() {
     g.appendChild(grp);
   });
 }
+
+/* ---------------- 第一人称视角预览（纯 Canvas 2D 透视投影，无 Three.js） ---------------- */
+const FPV_M = 78;          // 与地图一致：78px = 1m
+const FPV_NEAR = 12;       // 近裁剪面（px）
+const FPV_IMGS = {};
+function fpvImage(id, dir) {
+  const key = id + '_' + dir;
+  if (FPV_IMGS[key]) return FPV_IMGS[key].ok ? FPV_IMGS[key].el : null;
+  const im = new Image();
+  const rec = { el:im, ok:false };
+  FPV_IMGS[key] = rec;
+  im.onload = () => { rec.ok = true; try { drawFirstPerson(); } catch (e) {} };
+  im.src = './sprites/' + key + '.png?v=' + encodeURIComponent(MY_VERSION);
+  return null;
+}
+function fpvShade(hex, k) {
+  if (!hex || hex[0] !== '#') return hex;
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return 'rgb(' + ch((n >> 16) & 255) + ',' + ch((n >> 8) & 255) + ',' + ch(n & 255) + ')';
+}
+function drawFirstPerson() {
+  const cv = $('fpv-canvas'); if (!cv) return;
+  const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height;
+  const a = state.actors.find(x => x.id === selectedId) || state.actors.find(x => x.id === viewerId) || state.actors[0];
+  const nameEl = $('fpv-name');
+  if (nameEl) nameEl.textContent = a ? (a.name + ' · ' + Math.round(((Number(a.facing) || 0) + 360) % 360) + '°') : '（无角色）';
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#e9e5dd'); sky.addColorStop(0.5, '#ddd6c9'); sky.addColorStop(1, '#c9c0ae');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  if (!a) return;
+
+  const eyeH = Math.max(0.2, Math.min(2.4, Number(cfg.eyeHeight || 1.5)));
+  const camX = a.x, camY = a.y, camZ = eyeH * FPV_M;
+  const hd = (Number(a.facing) || 0) * Math.PI / 180;
+  const cosH = Math.cos(hd), sinH = Math.sin(hd);
+  const fov = (Number(cfg.fov) || 68) * Math.PI / 180;
+  const focal = (W / 2) / Math.tan(fov / 2);
+  const toCam = (p) => {
+    const dx = p[0] - camX, dy = p[1] - camY;
+    return { fwd: dx * cosH + dy * sinH, right: dx * (-sinH) + dy * cosH, up: (p[2] || 0) - camZ };
+  };
+  // 近平面裁剪 + 透视投影
+  const projPoly = (pts3) => {
+    const poly = pts3.map(toCam), out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i], B = poly[(i + 1) % poly.length];
+      const ain = A.fwd >= FPV_NEAR, bin = B.fwd >= FPV_NEAR;
+      if (ain) out.push(A);
+      if (ain !== bin) {
+        const t = (FPV_NEAR - A.fwd) / (B.fwd - A.fwd);
+        out.push({ fwd:FPV_NEAR, right:A.right + (B.right - A.right) * t, up:A.up + (B.up - A.up) * t });
+      }
+    }
+    if (out.length < 3) return null;
+    return out.map(p => ({ x:W / 2 + focal * (p.right / p.fwd), y:H / 2 - focal * (p.up / p.fwd) }));
+  };
+  const fillPoly = (sp, fill, alpha, stroke) => {
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    sp.forEach((pt, i) => { if (i) ctx.lineTo(pt.x, pt.y); else ctx.moveTo(pt.x, pt.y); });
+    ctx.closePath(); ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.8; ctx.stroke(); }
+    ctx.restore();
+  };
+  // 各房间地板色块（先铺地面）
+  ROOM_RECTS.forEach(([name, x1, y1, x2, y2]) => {
+    const sp = projPoly([[x1,y1,0],[x2,y1,0],[x2,y2,0],[x1,y2,0]]);
+    if (sp) fillPoly(sp, (mapTint && mapTint[name]) || mapFloor || '#e7dfd0', 1, null);
+  });
+  // 1m 透视地面网格（给深度参照）
+  const line3 = (p1, p2) => {
+    let A = toCam(p1), B = toCam(p2);
+    if (A.fwd < FPV_NEAR && B.fwd < FPV_NEAR) return;
+    if (A.fwd < FPV_NEAR) { const t = (FPV_NEAR - A.fwd) / (B.fwd - A.fwd); A = { fwd:FPV_NEAR, right:A.right + (B.right - A.right) * t, up:A.up + (B.up - A.up) * t }; }
+    if (B.fwd < FPV_NEAR) { const t = (FPV_NEAR - B.fwd) / (A.fwd - B.fwd); B = { fwd:FPV_NEAR, right:B.right + (A.right - B.right) * t, up:B.up + (A.up - B.up) * t }; }
+    ctx.beginPath();
+    ctx.moveTo(W / 2 + focal * (A.right / A.fwd), H / 2 - focal * (A.up / A.fwd));
+    ctx.lineTo(W / 2 + focal * (B.right / B.fwd), H / 2 - focal * (B.up / B.fwd));
+    ctx.stroke();
+  };
+  ctx.strokeStyle = 'rgba(104,82,52,.11)'; ctx.lineWidth = 1;
+  const gcx = Math.floor(camX / FPV_M), gcy = Math.floor(camY / FPV_M), gr = 7;
+  for (let gx = gcx - gr; gx <= gcx + gr; gx++) line3([gx * FPV_M, (gcy - gr) * FPV_M, 0], [gx * FPV_M, (gcy + gr) * FPV_M, 0]);
+  for (let gy = gcy - gr; gy <= gcy + gr; gy++) line3([(gcx - gr) * FPV_M, gy * FPV_M, 0], [(gcx + gr) * FPV_M, gy * FPV_M, 0]);
+
+  // 收集盒体面（背面剔除）与角色立牌，按距离从远到近画
+  const faces = [];
+  const addBox = (x1, y1, x2, y2, hPx, side, top, opts) => {
+    opts = opts || {};
+    const z0 = 0, z1 = hPx;
+    const defs = [
+      { pts:[[x1,y2,z0],[x2,y2,z0],[x2,y2,z1],[x1,y2,z1]], n:[0,1,0], c:side, k:1.0 },
+      { pts:[[x1,y1,z0],[x1,y1,z1],[x2,y1,z1],[x2,y1,z0]], n:[0,-1,0], c:side, k:0.92 },
+      { pts:[[x2,y1,z0],[x2,y2,z0],[x2,y2,z1],[x2,y1,z1]], n:[1,0,0], c:side, k:0.86 },
+      { pts:[[x1,y1,z0],[x1,y1,z1],[x1,y2,z1],[x1,y2,z0]], n:[-1,0,0], c:side, k:0.82 },
+      { pts:[[x1,y1,z1],[x2,y1,z1],[x2,y2,z1],[x1,y2,z1]], n:[0,0,1], c:top || side, k:1.06 },
+    ];
+    for (const fd of defs) {
+      let cx = 0, cy = 0, cz = 0;
+      for (const p of fd.pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
+      cx /= 4; cy /= 4; cz /= 4;
+      if (fd.n[0] * (camX - cx) + fd.n[1] * (camY - cy) + fd.n[2] * (camZ - cz) <= 0) continue;
+      faces.push({ depth:Math.hypot(cx - camX, cy - camY), pts:fd.pts, fill:fpvShade(fd.c, fd.k), alpha:opts.alpha == null ? 1 : opts.alpha, stroke:opts.stroke || null });
+    }
+  };
+  // 墙体（solid 2.4m / frosted 2.2m / low 0.9m；门洞和开放通口不画实体）
+  WALLS.forEach(w => {
+    if (w.kind === 'door' || w.kind === 'open') return;
+    const wm = w.hM != null ? Number(w.hM) : (w.kind === 'solid' ? 2.4 : w.kind === 'frosted' ? 2.2 : w.kind === 'low' ? 0.9 : 0);
+    if (wm <= 0) return;
+    const t = w.kind === 'low' ? 7 : (w.kind === 'frosted' ? 5 : 10);
+    const horiz = Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1);
+    const xa = Math.min(w.x1, w.x2), xb = Math.max(w.x1, w.x2), ya = Math.min(w.y1, w.y2), yb = Math.max(w.y1, w.y2);
+    const rx1 = horiz ? xa : xa - t / 2, rx2 = horiz ? xb : xa + t / 2;
+    const ry1 = horiz ? ya - t / 2 : ya, ry2 = horiz ? ya + t / 2 : yb;
+    const hpx = wm * FPV_M;
+    const frosted = w.kind === 'frosted';
+    const style = w.kind === 'low' ? LOW_STYLE : WALL_STYLE;
+    const side = frosted ? '#bfe1e9' : style[0];
+    const top = frosted ? '#d9eef3' : style[2];
+    const opts = { alpha: frosted ? 0.5 : 1, stroke: frosted ? '#7ea8b4' : 'rgba(120,105,85,.35)' };
+    if (horiz) { for (let x = rx1; x < rx2 - 0.5; x += 78) addBox(x, ry1, Math.min(rx2, x + 78), ry2, hpx, side, top, opts); }
+    else { for (let y = ry1; y < ry2 - 0.5; y += 78) addBox(rx1, y, rx2, Math.min(ry2, y + 78), hpx, side, top, opts); }
+  });
+  (mapBlocks || []).forEach(b => addBox(b.x1, b.y1, b.x2, b.y2, 2.4 * FPV_M, WALL_STYLE[0], WALL_STYLE[2], { stroke:'rgba(120,105,85,.35)' }));
+  // 家具盒体（按真实高度：高出眼高的挡视线，矮的可越过）
+  FURNITURE.forEach(f => {
+    const hm = f.hM != null ? Number(f.hM) : (f.occludes ? 2.0 : 1.0);
+    const style = (KIND_STYLE[f.kind || 'default'] || KIND_STYLE.default);
+    let side = style[0], top = style[2];
+    if (f.name === '吧台') { side = '#d4cfc5'; top = '#f1eee8'; }
+    addBox(f.x1, f.y1, f.x2, f.y2, hm * FPV_M, side, top, { stroke:'rgba(110,95,75,.3)' });
+  });
+
+  // 角色立牌
+  const sprAssign = SPR_IDS.length ? resolveSprites(state.actors) : {};
+  const drawActor = (b) => {
+    const fc = toCam([b.x, b.y, 0]);
+    if (fc.fwd <= FPV_NEAR) return;
+    const tc = toCam([b.x, b.y, 1.62 * FPV_M]);
+    const sx = W / 2 + focal * (fc.right / fc.fwd);
+    const yFoot = H / 2 - focal * (fc.up / fc.fwd);
+    const yTop = H / 2 - focal * (tc.up / tc.fwd);
+    const hpx = Math.max(10, yFoot - yTop), wpx = hpx * (SPR_CANVAS.width / SPR_CANVAS.height);
+    if (sx + wpx / 2 < 0 || sx - wpx / 2 > W) return;
+    ctx.save();
+    ctx.globalAlpha = 0.22; ctx.fillStyle = '#2b241a';
+    ctx.beginPath(); ctx.ellipse(sx, yFoot, wpx * 0.42, Math.max(2, hpx * 0.06), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    const sprId = sprAssign[b.id];
+    if (sprId) {
+      const dirToCam = Math.atan2(camY - b.y, camX - b.x) * 180 / Math.PI;
+      const rel = (((Number(b.facing) || 0) - dirToCam) % 360 + 360) % 360;
+      const dir = (rel < 45 || rel >= 315) ? 'front' : rel < 135 ? 'right' : rel < 225 ? 'back' : 'left';
+      const im = fpvImage(sprId, dir);
+      if (im) ctx.drawImage(im, sx - wpx / 2, yTop, wpx, hpx);
+      else {
+        ctx.fillStyle = '#b98d6a';
+        ctx.beginPath(); ctx.ellipse(sx, yTop + hpx * 0.14, wpx * 0.16, hpx * 0.08, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(sx - wpx * 0.15, yTop + hpx * 0.22, wpx * 0.3, hpx * 0.72);
+      }
+    } else {
+      ctx.fillStyle = '#b5653a';
+      ctx.beginPath(); ctx.arc(sx, yTop + hpx * 0.3, Math.max(4, wpx * 0.25), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = '600 12px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,253,249,.92)';
+    ctx.strokeText(b.name, sx, yTop - 5);
+    ctx.fillStyle = '#2b2823'; ctx.fillText(b.name, sx, yTop - 5);
+  };
+
+  const items = faces.slice();
+  for (const b of state.actors) {
+    if (b.id === a.id) continue;
+    const dx = b.x - camX, dy = b.y - camY;
+    if (dx * cosH + dy * sinH <= FPV_NEAR) continue;
+    items.push({ type:'actor', actor:b, depth:Math.hypot(dx, dy) });
+  }
+  items.sort((p, q) => q.depth - p.depth);
+  for (const it of items) {
+    if (it.type === 'actor') { drawActor(it.actor); continue; }
+    const sp = projPoly(it.pts);
+    if (sp) fillPoly(sp, it.fill, it.alpha, it.stroke);
+  }
+
+  // HUD：准星 + 参数
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,253,249,.65)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(W / 2 - 6, H / 2); ctx.lineTo(W / 2 + 6, H / 2); ctx.moveTo(W / 2, H / 2 - 6); ctx.lineTo(W / 2, H / 2 + 6); ctx.stroke();
+  ctx.fillStyle = 'rgba(43,40,35,.62)';
+  ctx.fillRect(6, H - 22, 246, 17);
+  ctx.fillStyle = 'rgba(255,253,249,.92)';
+  ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('眼高 ' + eyeH.toFixed(2) + 'm · FOV ' + Math.round(fov * 180 / Math.PI) + '° · ' + (FURNITURE.length ? '真实高度透视' : ''), 11, H - 10);
+  ctx.restore();
+}
 /* ---------------- 感知预览（本地与注入同源） ---------------- */
 function snapshotText() {
   const me = state.actors.find(a => a.id === viewerId) || state.actors[0];
@@ -877,6 +1086,7 @@ function render(full) {
   $('clock').value = state.clock || '';
   if (full) renderControls();
   drawOverlay(); drawActors();
+  drawFirstPerson();
   renderSenseMini();
   const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
   if (cur) selectedId = cur.id;
@@ -938,6 +1148,12 @@ $('sprite-pick').addEventListener('change', (e) => {
   const val = e.target.value;
   if (val && SPR_IDS.includes(val)) cur.sprite = val; else delete cur.sprite;
   commit(true);
+});
+$('fpv-big').addEventListener('click', () => {
+  const box = $('fpv-box');
+  const on = box.classList.toggle('big');
+  $('fpv-big').textContent = on ? '还原' : '放大';
+  drawFirstPerson();
 });
 $('map').addEventListener('pointerdown', (e) => {
   const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
