@@ -57,10 +57,39 @@ function store(ctx) {
 }
 
 // 即时落盘 + 同步指纹：替代 debounce，避免"用户改了但磁盘还是旧的"
-async function saveNow(ctx) {
-    let s = null;
+// 串行合并写盘：酒馆在 Windows 上用 write-file-atomic，多个 saveSettings 并发会 EBUSY 报错；
+// 同一时刻只允许一个保存请求在飞，期间的请求合并成下一轮，调用方拿到的 Promise 仍会等到落盘完成。
+let saveRunning = false;
+let saveQueuedCtx = null;
+let saveWaiters = [];
+async function runSaveSettings(ctx) {
     try {
-        s = store(ctx);
+        if (ctx && typeof ctx.saveSettings === 'function') return await ctx.saveSettings();
+        const main = await import(MAIN_URL);
+        if (typeof main.saveSettings === 'function') return await main.saveSettings();
+    } catch (e) {
+        console.error('[house-state] saveSettings failed', e);
+    }
+}
+async function drainSaveQueue() {
+    try {
+        while (saveQueuedCtx) {
+            const c = saveQueuedCtx;
+            saveQueuedCtx = null;
+            const ws = saveWaiters;
+            saveWaiters = [];
+            await runSaveSettings(c);
+            for (const w of ws) w();
+        }
+    } finally {
+        saveRunning = false;
+        // 极小概率：退出前又来了新请求
+        if (saveQueuedCtx) { saveRunning = true; void drainSaveQueue(); }
+    }
+}
+function saveNow(ctx) {
+    try {
+        const s = store(ctx);
         if (s) {
             const key = chatKey(ctx);
             const st = s.chats && s.chats[key];
@@ -75,12 +104,12 @@ async function saveNow(ctx) {
                 loreLen: s.lore && Object.prototype.hasOwnProperty.call(s.lore, lk) ? String(s.lore[lk] || '').length : 0,
             };
         }
-        if (ctx && typeof ctx.saveSettings === 'function') return await ctx.saveSettings();
-        const main = await import(MAIN_URL);
-        if (typeof main.saveSettings === 'function') return await main.saveSettings();
-    } catch (e) {
-        console.error('[house-state] saveSettings failed', e);
-    }
+    } catch (e) {}
+    return new Promise((resolve) => {
+        saveQueuedCtx = ctx || saveQueuedCtx;
+        saveWaiters.push(resolve);
+        if (!saveRunning) { saveRunning = true; void drainSaveQueue(); }
+    });
 }
 
 // 把任意 rejection reason 展开成可读文本：Error/stack、HTTP Response、普通对象、字符串
