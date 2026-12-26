@@ -4,12 +4,14 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.55';
-const MANIFEST_VERSION = '1.54.0';
+const VERSION = '1.56';
+const MANIFEST_VERSION = '1.56.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
 const LOG_ENDPOINT = '/api/plugins/house-state-log/perception';
+const DEFAULT_RES_BASE = 'http://127.0.0.1:8752';
+const VRM_FILE_RE = /^[A-Za-z0-9_.\-]+\.vrm$/;
 const IN_CHAT = 1;           // extension_prompt_types.IN_CHAT (SillyTavern 1.18)
 const ROLE_SYSTEM = 0;       // extension_prompt_roles.SYSTEM
 const GROUP_CHATS_URL = '/scripts/group-chats.js';
@@ -23,9 +25,14 @@ const HOUSE_URL = (() => {
     try { return new URL('house.html?v=' + VERSION, import.meta.url).href; }
     catch (e) { return '/scripts/extensions/third-party/house-state/house.html?v=' + VERSION; }
 })();
+const VRM_URL = (() => {
+    try { return new URL('house-vrm.html?v=' + VERSION, import.meta.url).href; }
+    catch (e) { return '/scripts/extensions/third-party/house-state/house-vrm.html?v=' + VERSION; }
+})();
 
 let houseFrame = null;
 let housePopup = null;
+let houseVrmPopup = null;
 let uiMounted = false;
 let PHYS = null;
 
@@ -54,6 +61,40 @@ function store(ctx) {
     if (!s.roomGroups || typeof s.roomGroups !== 'object') s.roomGroups = {};
     if (!s.lore || typeof s.lore !== 'object') s.lore = {};
     return s;
+}
+
+// VRM 3D 舞台资源服务地址（手机 Termux 的 house-state-3d-res 服务，默认 8752）
+function getResBase(ctx) {
+    const s = store(ctx);
+    const raw = s && typeof s.resBase === 'string' ? s.resBase.trim() : '';
+    return (raw || DEFAULT_RES_BASE).replace(/\/+$/, '');
+}
+
+// 把原独立 house-state-3d 插件里绑定的 VRM 模型按角色名迁到合并后的存档（只补空值，不覆盖已选）
+function migrateLegacyVrm(ctx) {
+    if (!ctx) return 0;
+    const es = ctx.extensionSettings || ctx.extension_settings;
+    const legacy = es && es['house-state-3d'];
+    if (!legacy || !legacy.chats) return 0;
+    const st = getState(ctx);
+    if (!st || !Array.isArray(st.actors)) return 0;
+    const key = chatKey(ctx);
+    const lc = legacy.chats[key] || legacy.chats.default;
+    if (!lc || !Array.isArray(lc.actors)) return 0;
+    const alias = (a) => {
+        const names = [String(a && a.name || '').trim(), String(a && a.id || '')];
+        if (names.includes('我') || names.includes('aser')) names.push('我', 'aser');
+        return names.filter(Boolean);
+    };
+    let changed = 0;
+    for (const a of st.actors) {
+        if (!a || a.vrm && VRM_FILE_RE.test(a.vrm)) continue;
+        const names = alias(a);
+        const hit = lc.actors.find(x => x && x.vrm && VRM_FILE_RE.test(x.vrm) && alias(x).some(n => names.includes(n)));
+        if (hit) { a.vrm = hit.vrm; changed++; }
+    }
+    if (changed) saveState(ctx, st);
+    return changed;
 }
 
 // 即时落盘 + 同步指纹：替代 debounce，避免"用户改了但磁盘还是旧的"
@@ -450,6 +491,7 @@ function normActor(a, mapId) {
         y: Math.round(Math.max(minY, Math.min(maxY, Number(a.y ?? (minY+maxY)/2) || (minY+maxY)/2))),
         facing: Math.round(((Number(a.facing ?? 0) || 0) % 360 + 360) % 360),
         sprite: String(a.sprite || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32),
+        vrm: VRM_FILE_RE.test(String(a.vrm || '')) ? String(a.vrm) : '',
     };
 }
 
@@ -982,6 +1024,7 @@ function refreshPreview() {
 function postToViews(payload) {
     try { if (houseFrame && houseFrame.contentWindow) houseFrame.contentWindow.postMessage(payload, location.origin); } catch (e) {}
     try { if (housePopup && !housePopup.closed) housePopup.postMessage(payload, location.origin); } catch (e) {}
+    try { if (houseVrmPopup && !houseVrmPopup.closed) houseVrmPopup.postMessage(payload, location.origin); } catch (e) {}
 }
 
 // 记住上次聊的群聊：页面重载后酒馆会回到单聊/欢迎页，这里让插件能自动切回去
@@ -1131,12 +1174,14 @@ function chatTail(ctx, limit) {
 }
 
 function pushToViews(ctx, state) {
+    if (ctx) { try { migrateLegacyVrm(ctx); } catch (e) {} }
     const lib = P();
     const st = state || getState(ctx);
     const mapId = getMapId(ctx);
     const mp = lib && lib.getMap ? lib.getMap(mapId) : null;
     postToViews({
         module: MODULE, type: 'init', state: st, version: VERSION,
+        resBase: getResBase(ctx),
         roster: roster(ctx), cards: cards(ctx),
         mapId,
         rooms: mp ? mp.rooms : [], walls: mp ? mp.walls : [], roomRects: mp ? mp.roomRects : [],
@@ -1296,6 +1341,7 @@ function mountUi() {
         '  <div class="house-state-bar">' +
         '    <label class="house-state-switch"><input type="checkbox" id="house-state-enabled"><span>注入到当前聊天上下文</span></label>' +
         '    <button type="button" class="menu_button" id="house-state-popup">打开房屋副屏</button>' +
+        '    <button type="button" class="menu_button" id="house-state-vrm-popup" title="VRM 真人角色 3D 舞台：全景 / 跟随 / 第一人称，与 2D 副屏共用同一份场景存档">打开 3D 公寓 (VRM)</button>' +
         '    <button type="button" class="menu_button" id="house-state-resync">重新锚定</button>' +
         '    <span id="house-state-badge" class="house-state-badge"></span>' +
         '  </div>' +
@@ -1303,7 +1349,12 @@ function mountUi() {
         '    <label>地图 <select id="house-state-map" class="text_pole" style="max-width:210px"></select></label>' +
         '    <span id="house-state-map-desc" class="house-state-hint" style="margin:0"></span>' +
         '  </div>' +
-        '  <div class="house-state-hint">地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。</div>' +
+        '  <div class="house-state-bar">' +
+        '    <label>VRM 3D 资源 <input type="text" id="house-state-res" class="text_pole" style="width:230px" placeholder="http://127.0.0.1:8752" autocomplete="off" spellcheck="false"></label>' +
+        '    <button type="button" class="menu_button" id="house-state-res-save">保存并应用</button>' +
+        '    <span id="house-state-res-status" class="house-state-hint" style="margin:0"></span>' +
+        '  </div>' +
+        '  <div class="house-state-hint">地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。VRM 3D 公寓与 2D 副屏共用同一份角色位置/朝向、世界观、规则和群聊存档，可同时打开。</div>' +
         '  <div id="house-state-error" class="house-state-error"></div>' +
         '  <details class="house-state-details" open><summary>查看本插件注入给模型的完整规则（世界观 + 发声协议 + 空间感知；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>' +
         '    <textarea id="house-state-preview" class="text_pole house-state-preview" rows="16" readonly></textarea>' +
@@ -1361,6 +1412,31 @@ function mountUi() {
         if (housePopup && !housePopup.closed) { housePopup.focus(); return; }
         housePopup = window.open(HOUSE_URL, 'house-state-popup', 'width=1200,height=900');
         try { housePopup.addEventListener('load', () => pushToViews(ctxNow(), getState(ctxNow()))); } catch (e) {}
+    });
+    const resInput = drawer.querySelector('#house-state-res');
+    const resStatus = drawer.querySelector('#house-state-res-status');
+    if (resInput) resInput.value = getResBase(ctx);
+    if (resStatus) resStatus.textContent = 'VRM 服务：' + getResBase(ctx);
+    const resSave = drawer.querySelector('#house-state-res-save');
+    if (resSave) resSave.addEventListener('click', () => {
+        const c2 = ctxNow();
+        const s2 = store(c2);
+        const raw = String((resInput && resInput.value) || '').trim().replace(/\/+$/, '');
+        if (s2) s2.resBase = raw || DEFAULT_RES_BASE;
+        const base = getResBase(c2);
+        if (resInput) resInput.value = base;
+        if (resStatus) resStatus.textContent = 'VRM 服务：' + base;
+        void saveNow(c2);
+        try {
+            if (houseVrmPopup && !houseVrmPopup.closed) houseVrmPopup.postMessage({ module: MODULE, type: 'res:changed', resBase: base }, location.origin);
+        } catch (e) {}
+    });
+    drawer.querySelector('#house-state-vrm-popup').addEventListener('click', () => {
+        if (houseVrmPopup && !houseVrmPopup.closed) { houseVrmPopup.focus(); return; }
+        const base = getResBase(ctxNow());
+        const url = VRM_URL + '&res=' + encodeURIComponent(base);
+        houseVrmPopup = window.open(url, 'house-state-vrm-popup', 'width=1320,height=940');
+        try { houseVrmPopup.addEventListener('load', () => pushToViews(ctxNow(), getState(ctxNow()))); } catch (e) {}
     });
     refreshPreview();
     const badge = drawer.querySelector('#house-state-badge');

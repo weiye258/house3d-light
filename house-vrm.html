@@ -1,0 +1,2510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房屋剧本 · 3D</title>
+<script>window.__vrmOwnsView = true;</script>
+<style>
+  :root { --bg:#f5f2ec; --panel:#fffdf9; --line:#d8d0c3; --ink:#2b2823; --muted:#7c7468; --accent:#b5653a; --teal:#3c6e71; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:8px; background:var(--bg); color:var(--ink); font:12px/1.45 "Microsoft YaHei",system-ui,sans-serif; }
+  .topbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:7px; }
+  .topbar b { font-size:13px; }
+  .spacer { flex:1; }
+  .pill { background:#e8f2ee; color:#2c6258; border:1px solid #bcd9cf; border-radius:99px; padding:2px 9px; font-size:11px; }
+  .layout { display:grid; grid-template-columns:1.4fr 1fr; gap:8px; align-items:start; }
+  .map-wrap { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  #map { display:block; width:100%; height:auto; touch-action:none; user-select:none; }
+  .map3d-wrap { display:none; aspect-ratio:1000 / 620; background:#171b23; }
+  .map-wrap.mode3d { display:flex; flex-direction:column; align-self:stretch; min-height:min(72vh,660px); }
+  .map-wrap.mode3d #map, .map-wrap.mode3d .legend { display:none; }
+  .map-wrap.mode3d .map3d-wrap { display:block; flex:1; min-height:440px; aspect-ratio:auto; }
+  .map3d-wrap iframe { display:block; width:100%; height:100%; border:0; background:#171b23; }
+  .map-view-switch { position:absolute; top:6px; right:6px; z-index:6; display:none; gap:4px; }
+  .map-view-switch button { background:rgba(255,253,249,.94); border-color:#cfc7b9; box-shadow:0 2px 8px rgba(0,0,0,.14); font-size:11px; padding:3px 8px; }
+  .map-view-switch button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .map-view-switch button#btn-map-roam { background:rgba(43,40,35,.9); color:#ffe7d2; border-color:#8d6848; }
+  .map-view-switch button#btn-map-roam.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .map3d-hint { display:none; position:absolute; left:10px; bottom:10px; z-index:6; max-width:calc(100% - 20px); padding:6px 10px; border-radius:8px; background:rgba(18,22,30,.8); color:#eef3fa; font-size:11px; line-height:1.5; pointer-events:none; backdrop-filter:blur(6px); }
+  .map-wrap.roam .map3d-hint { display:block; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; padding:4px 8px; border-top:1px solid var(--line); color:var(--muted); font-size:10.5px; }
+  .legend i { display:inline-block; width:14px; height:4px; vertical-align:middle; margin-right:3px; border-radius:2px; }
+  .walk-pad { display:inline-flex; gap:2px; align-items:center; }
+  .walk-pad button { width:24px; height:22px; padding:0; line-height:20px; font-size:12px; touch-action:none; user-select:none; }
+  .walk-pad button:active { background:#f0c07a; }
+  .editor { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .editor h3 { margin:0; font-size:12.5px; }
+  .row { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .row label { color:var(--muted); flex:none; font-size:11.5px; }
+  input[type=text], select, textarea, button {
+    font:inherit; color:var(--ink); background:#fff; border:1px solid #cfc7b9; border-radius:4px; padding:3px 5px; }
+  button { cursor:pointer; background:#efe9de; }
+  button:hover { background:#e5dccd; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary:hover { background:#9d5530; }
+  button.danger { color:#a13b32; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .box { padding:6px; background:#f7f4ee; border:1px solid #e5dfd4; border-radius:4px; font-size:11px; line-height:1.6; }
+  .box b { color:var(--teal); }
+  textarea { width:100%; resize:vertical; }
+  textarea.lore { min-height:76px; font:11.5px/1.5 "Microsoft YaHei",monospace; }
+  .chat-panel { margin-top:8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 8px; }
+  .chat-head { display:flex; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap; }
+  .chat-head b { font-size:12.5px; }
+  #chat-log { height:150px; overflow-y:auto; background:#faf8f4; border:1px solid #e7e1d7; border-radius:4px; padding:6px; display:flex; flex-direction:column; gap:5px; }
+  .msg { max-width:86%; padding:4px 8px; border-radius:6px; background:#efeae1; align-self:flex-start; }
+  .msg.me { align-self:flex-end; background:#f9e7d9; }
+  .msg .who { color:var(--muted); font-size:10.5px; margin-right:6px; font-weight:700; }
+  .msg .txt { white-space:pre-wrap; word-break:break-word; }
+  .chat-input { display:flex; gap:5px; margin-top:6px; }
+  .chat-input input[type=text] { flex:1; }
+  .notice { color:#a13b32; font-size:11px; min-height:14px; }
+  .preview { margin-top:8px; }
+  .preview summary { cursor:pointer; color:var(--muted); font-size:11.5px; }
+  .preview textarea { margin-top:5px; resize:vertical; font:11px/1.5 Consolas,"Microsoft YaHei",monospace; background:#fbfaf7; }
+  .tip { color:var(--muted); font-size:10.5px; }
+  details.rules { border:1px solid var(--line); border-radius:4px; background:#faf8f4; padding:4px 6px; }
+  details.rules summary { cursor:pointer; color:var(--teal); font-weight:700; font-size:11.5px; }
+  .rule-scroll { max-height:210px; overflow-y:auto; margin:6px 0; }
+  table.rule-table { width:100%; border-collapse:collapse; font-size:10.5px; }
+  table.rule-table th, table.rule-table td { border-bottom:1px solid #e5dfd4; padding:2px; text-align:left; }
+  table.rule-table input[type=text], table.rule-table input[type=number] { width:100%; padding:2px 3px; font-size:10.5px; }
+  table.rule-table input[type=checkbox] { width:auto; }
+  .cfg-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; font-size:10.5px; color:var(--muted); }
+  .cfg-grid input { width:100%; }
+  .overview { margin-top:8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .overview summary { cursor:pointer; color:var(--teal); font-weight:700; font-size:11.5px; }
+  #overview-list { margin:5px 0 0; font:11px/1.6 Consolas,"Microsoft YaHei",monospace; white-space:pre-wrap; word-break:break-word; background:#fbfaf7; border:1px solid #e7e1d7; border-radius:4px; padding:6px; }
+  #overview-list span { display:block; }
+  .fpv-box { background:#f7f4ee; border:1px solid #e5dfd4; border-radius:4px; padding:5px 6px; }
+  .fpv-head { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .fpv-head b { color:var(--teal); }
+  #fpv-canvas { display:block; width:auto; height:340px; max-width:100%; margin:0 auto; background:#dfe3e2; border-radius:3px; }
+  .fpv-box.big { position:fixed; inset:4vh 8vw; z-index:9999; padding:8px 10px; background:#fffdf9; box-shadow:0 12px 50px rgba(0,0,0,.45); display:flex; flex-direction:column; }
+  .fpv-box.big #fpv-canvas { width:auto; height:auto; max-width:100%; max-height:calc(92vh - 56px); margin:0 auto; }
+
+  /* ===== VRM 3D 舞台（房屋剧本 · 3D） ===== */
+  html, body { -webkit-tap-highlight-color: transparent; }
+  .map-wrap { position:relative; background:#141922; border:1px solid var(--line); border-radius:10px; overflow:hidden; height:min(66vh, 680px); min-height:430px; }
+  .map-wrap > #map, .map-wrap > .legend, .map-wrap > .map3d-wrap, .map-wrap > .map3d-hint, .map-wrap > .map-view-switch { display:none !important; }
+  .fpv-box { display:none !important; }
+  #vrm-stage { position:absolute; inset:0; background:radial-gradient(120% 90% at 50% 30%, #232b3a 0%, #10141c 75%); touch-action:none; user-select:none; overflow:hidden; }
+  #vrm-canvas-host { position:absolute; inset:0; }
+  #vrm-canvas-host canvas { display:block; width:100%; height:100%; touch-action:none; outline:none; }
+  #vrm-loading { position:absolute; inset:0; z-index:8; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; background:rgba(12,16,24,.86); color:#eaf0fb; font-size:13px; text-align:center; padding:18px; line-height:1.7; backdrop-filter:blur(4px); }
+  #vrm-loading.hide { display:none; }
+  #vrm-loading .spin { width:26px; height:26px; border-radius:50%; border:3px solid rgba(255,255,255,.25); border-top-color:#ffb27a; animation:vrmspin 1s linear infinite; }
+  @keyframes vrmspin { to { transform:rotate(360deg); } }
+  #vrm-loading .retry-btn { margin-top:4px; padding:6px 14px; border-radius:8px; border:1px solid #ffb27a; background:#ffb27a; color:#20140c; font-weight:700; }
+  #vrm-toolbar { position:absolute; top:8px; left:8px; right:8px; z-index:6; display:flex; gap:6px; flex-wrap:wrap; align-items:center; pointer-events:none; }
+  #vrm-toolbar button { pointer-events:auto; padding:5px 10px; min-height:30px; border-radius:999px; border:1px solid rgba(255,255,255,.26); background:rgba(18,24,34,.68); color:#f1f5ff; font-size:12px; backdrop-filter:blur(8px); touch-action:manipulation; }
+  #vrm-toolbar button.on { background:#ffb27a; color:#1e1308; border-color:#ffb27a; font-weight:700; }
+  #vrm-toolbar .vrm-spacer { flex:1; }
+  #vrm-toolbar button#vrm-fulltoggle { margin-left:auto; }
+  #vrm-status { position:absolute; top:46px; left:8px; z-index:5; max-width:calc(100% - 16px); padding:4px 9px; border-radius:8px; background:rgba(15,20,29,.6); color:#dbe6f7; font-size:11px; line-height:1.4; pointer-events:none; backdrop-filter:blur(6px); }
+  #vrm-status:empty { display:none; }
+  #vrm-hint { position:absolute; left:10px; right:10px; bottom:10px; z-index:5; text-align:center; color:rgba(235,242,255,.78); font-size:10.5px; pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.8); }
+  #vrm-bubbles { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
+  .vrm-bubble { position:absolute; left:0; top:0; max-width:min(230px, 46%); padding:5px 9px; border-radius:10px; background:rgba(255,252,246,.96); color:#2b2823; font-size:12px; line-height:1.45; box-shadow:0 3px 14px rgba(0,0,0,.35); transform:translate(-50%, -100%); white-space:normal; word-break:break-word; display:none; border:1px solid rgba(255,255,255,.6); }
+  .vrm-bubble.show { display:block; }
+  .vrm-bubble .vrm-bw { display:block; font-size:10px; color:#9a5a34; font-weight:700; margin-bottom:1px; }
+  .vrm-bubble::after { content:''; position:absolute; left:50%; bottom:-5px; margin-left:-5px; border:5px solid transparent; border-top-color:rgba(255,252,246,.96); border-bottom:0; }
+  #vrm-pad { position:absolute; left:12px; bottom:32px; z-index:7; display:grid; grid-template-columns:repeat(3,42px); grid-template-rows:repeat(3,42px); gap:4px; opacity:.9; }
+  #vrm-pad button { width:42px; height:42px; padding:0; border-radius:12px; border:1px solid rgba(255,255,255,.28); background:rgba(18,24,34,.58); color:#f1f5ff; font-size:17px; line-height:1; touch-action:none; user-select:none; backdrop-filter:blur(6px); }
+  #vrm-pad button:active { background:rgba(255,178,122,.85); color:#1e1308; }
+  #vrm-pad .sp { visibility:hidden; }
+  #vrm-action-row { margin-top:2px; align-items:flex-start; }
+  #vrm-actions { display:flex; gap:4px; flex-wrap:wrap; flex:1; }
+  #vrm-actions button { padding:2px 8px; border-radius:999px; font-size:11px; background:#f1e7da; border:1px solid #d7c6b2; }
+  #vrm-actions button:active { background:var(--accent); color:#fff; }
+  .vrm-chip-note { font-size:10.5px; color:var(--muted); }
+
+  /* 手机竖屏：场景置顶、面板下排；全屏按钮进入沉浸式场景 */
+  @media (max-width: 780px) {
+    body { padding:5px; }
+    .topbar { gap:4px; margin-bottom:5px; }
+    .topbar b { width:100%; }
+    .topbar label { font-size:11px; }
+    .layout { display:flex; flex-direction:column; gap:8px; }
+    .map-wrap { width:100%; height:54dvh; min-height:340px; position:sticky; top:0; z-index:40; }
+    .editor, .chat-panel { width:100%; }
+    .editor { order:2; }
+    .chat-panel { order:3; margin-top:0; }
+    #vrm-pad { left:10px; bottom:26px; grid-template-columns:repeat(3,44px); grid-template-rows:repeat(3,44px); }
+    #vrm-pad button { width:44px; height:44px; }
+    #vrm-hint { bottom:6px; font-size:10px; }
+    .cfg-grid { grid-template-columns:repeat(2,1fr); }
+    .chat-input input[type=text] { min-width:0; }
+  }
+  body.scene-full { overflow:hidden; }
+  body.scene-full .map-wrap { position:fixed; inset:0; width:100vw; height:100dvh; max-height:none; min-height:0; z-index:99990; border:0; border-radius:0; }
+  body.scene-full #vrm-fulltoggle { background:#ffb27a; color:#1e1308; border-color:#ffb27a; font-weight:700; }
+  body.scene-full #vrm-pad { bottom:40px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <b>房屋剧本 · 3D</b>
+  <label>房间（群聊） <select id="group-pick" style="width:145px"></select></label>
+  <button type="button" id="btn-room-new">+ 新建房间</button>
+  <button type="button" class="danger" id="btn-room-del" title="删除当前房间与对应酒馆群聊">删除房间</button>
+  <label>视角 <select id="viewer" style="width:95px"></select></label>
+  <label>声源 <select id="speaker" style="width:95px"></select></label>
+  <label>时钟 <input id="clock" type="text" style="width:72px" value="20:30"></label>
+  <button type="button" id="btn-refresh" title="向酒馆重新拉一次状态（房间/角色/聊天/世界观）；1.5 秒无响应则重载副屏页面">↻ 刷新</button>
+  <span class="spacer"></span>
+  <span id="sync" class="pill">等待酒馆连接</span>
+</div>
+<div id="room-create-bar" class="row" style="display:none;margin:0 0 7px">
+  <label>房间名</label>
+  <input id="room-new-name" type="text" placeholder="输入房间名（将在酒馆创建同名群聊）" style="flex:1">
+  <button type="button" class="primary" id="btn-room-create">创建房间 + 群聊</button>
+  <button type="button" id="btn-room-cancel">取消</button>
+  <span class="tip">当前房间角色自动成为群成员</span>
+</div>
+
+<div class="layout">
+  <div class="map-wrap">
+    <svg id="map" viewBox="0 0 1000 620" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="frost" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#cfe3e8" opacity=".55"/>
+          <line x1="0" y1="0" x2="0" y2="10" stroke="#7ea8b4" stroke-width="3" opacity=".65"/>
+        </pattern>
+      </defs>
+      <g id="floor"></g><g id="overlay"></g><g id="furniture"></g><g id="walls"></g><g id="actors"></g><g id="labels"></g>
+    </svg>
+    <div class="legend">
+      <span><i style="background:#6d5f4e"></i>实墙：挡视线·强隔音</span>
+      <span><i style="background:#8fb3bd"></i>磨砂玻璃：轮廓·闷声</span>
+      <span><i style="background:#d8b98a;border:1px dashed #9d7a4b"></i>门洞：通视通声</span>
+      <span><i style="background:#f0c07a"></i>视线扇形：从眼睛高度出发，实墙/高家具遮挡（矮墙·矮家具不挡）</span>
+      <span>拖动角色改位置 · 点空白移动选中角色</span>
+      <span id="walk-tip" style="color:#3c6e71;font-weight:700">操控：-</span>
+      <span class="walk-pad" id="walk-pad" title="WASD / 方向键移动我的小人，Shift 加速">
+        <button type="button" data-walk="up" aria-label="向上走">↑</button><button type="button" data-walk="left" aria-label="向左走">←</button><button type="button" data-walk="down" aria-label="向下走">↓</button><button type="button" data-walk="right" aria-label="向右走">→</button>
+      </span>
+      <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
+    </div>
+    <div class="map3d-wrap" id="map3d-wrap"><iframe id="map3d-frame" title="理想公寓 3D 场景" allow="pointer-lock; fullscreen"></iframe></div>
+    <div class="map3d-hint" id="map3d-hint"></div>
+    <div class="map-view-switch" id="map-view-switch">
+      <button type="button" id="btn-map3d" title="主地图切换为原版 3D 场景（拖动旋转 / 滚轮缩放 / 点小人选中）">3D 场景</button>
+      <button type="button" id="btn-map2d" title="主地图切换回 2.5D 平面图（拖动角色 / 看视线扇形）">2.5D 平面图</button>
+      <button type="button" id="btn-map-roam" title="直接走进公寓自己看：点击/拖动画面转头，WASD 或方向键移动（手机拖动画面转头 + 右下角方向键）">进入漫游</button>
+    </div>
+
+    <!-- VRM 3D 舞台（真正渲染 scene.glb + three-vrm；老的 SVG/第一人称预览只保留给脚本兼容，被 CSS 隐藏） -->
+    <div id="vrm-stage">
+      <div id="vrm-canvas-host"></div>
+      <div id="vrm-bubbles"></div>
+      <div id="vrm-toolbar">
+        <button type="button" data-vrm-mode="orbit" class="on" title="环绕公寓全景；拖动旋转，滚轮/双指缩放，点地板让「我」走过去，点角色选中">全景</button>
+        <button type="button" data-vrm-mode="follow" title="第三人称跟随选中的角色，拖动旋转视角">跟随</button>
+        <button type="button" data-vrm-mode="fps" title="用「我」的眼睛看公寓：拖动转头，方向键/摇杆行走">第一人称</button>
+        <span class="vrm-spacer"></span>
+        <button type="button" id="vrm-fulltoggle" title="把 3D 场景铺满整个屏幕，再点一次退出">全屏场景</button>
+      </div>
+      <div id="vrm-status"></div>
+      <div id="vrm-hint"></div>
+      <div id="vrm-pad" title="移动「我」">
+        <span class="sp"></span><button type="button" data-vrm-dir="up" aria-label="前进">↑</button><span class="sp"></span>
+        <button type="button" data-vrm-dir="left" aria-label="左移">←</button><span class="sp"></span><button type="button" data-vrm-dir="right" aria-label="右移">→</button>
+        <span class="sp"></span><button type="button" data-vrm-dir="down" aria-label="后退">↓</button><span class="sp"></span>
+      </div>
+      <div id="vrm-loading"><div class="spin"></div><div id="vrm-loading-text">正在连接 3D 资源服务…</div></div>
+    </div>
+  </div>
+
+  <div class="editor">
+    <h3>房间内角色 · <span id="sel-name"></span></h3>
+    <div class="row">
+      <label>角色卡</label><select id="card-pick" style="flex:1"></select>
+      <button type="button" id="btn-card-add">加入房间</button>
+      <button type="button" id="btn-sync-group" title="把当前群聊成员全部加入房间">同步群成员</button>
+      <button type="button" class="danger" id="btn-del">删除选中</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <label>VRM 角色</label><select id="sprite-pick" style="flex:1"></select>
+      <span class="tip" id="vrm-pick-tip">每个角色单独绑定 VRM · 整屋角色都会渲染（最多 10 个，顺序加载）</span>
+    </div>
+    <div class="row" id="vrm-action-row">
+      <label>试动作</label>
+      <div id="vrm-actions"></div>
+    </div>
+    <div id="sense-mini" class="box"></div>
+    <div class="fpv-box" id="fpv-box">
+      <div class="fpv-head"><b>第一人称视角预览（2D 示意）</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-big">放大</button></div>
+      <canvas id="fpv-canvas" width="720" height="540"></canvas>
+    </div>
+
+    <h3>世界观 / 剧本设定（本房间独立）</h3>
+    <textarea id="lore-text" class="lore" placeholder="填写本房间/群聊的世界观、背景、剧本规则…"></textarea>
+    <div class="row"><span class="spacer"></span><span id="lore-status" class="tip"></span><button type="button" class="primary" id="btn-lore-save">保存世界观</button></div>
+
+    <details class="rules">
+      <summary>设置 · （）标签规则与物理参数</summary>
+      <div class="tip">三档音量：（大声）/（正常）/（小声）；定向：（悄悄话）（角色名）。模型会通过自动注入的「发声标签协议」知道何时写（小声）。每条规则的「说明」会同步写给模型，改词即改协议。多条并存时取最严格值。主动移动：模型在台词末尾写【接近:角色名】或【去:房间名】，系统随机落到能看见目标的合法位置，下一轮视野随之更新。</div>
+      <div class="rule-scroll"><table class="rule-table">
+        <thead><tr><th>启用</th><th>（）词</th><th>音量</th><th>半径</th><th>实墙</th><th>玻璃</th><th>门洞</th><th>仅目标</th><th>说明（写给模型）</th></tr></thead>
+        <tbody id="rule-rows"></tbody>
+      </table></div>
+      <div class="row"><button type="button" id="btn-rule-add">+ 添加规则</button><span class="spacer"></span><button type="button" class="primary" id="btn-rule-save">保存规则</button></div>
+      <div class="cfg-grid" style="margin-top:6px">
+        <label>距离衰减<input id="cfg-distanceLoss" type="number" step="0.01"></label>
+        <label>听清阈值<input id="cfg-clearThreshold" type="number" step="1"></label>
+        <label>闷声阈值<input id="cfg-muffledThreshold" type="number" step="1"></label>
+        <label>可闻下限<input id="cfg-hearFloor" type="number" step="1"></label>
+        <label>视距<input id="cfg-sightRange" type="number" step="10"></label>
+        <label>视锥半角<input id="cfg-fov" type="number" step="1" title="感知视锥半角（度）：地图视野扇区和视线/遮挡判定用，左右各展开这么多度"></label>
+        <label>第一人称视野<input id="cfg-fpvFov" type="number" step="2" min="50" max="120" title="第一人称预览镜头的水平视野（度）：越大画面越宽；只影响镜头画面，不改感知视锥"></label>
+        <label>眼高（米）<input id="cfg-eyeHeight" type="number" step="0.05" min="0.2" max="2.4" title="视线从眼睛高度水平看出去，高于此值的墙/家具遮挡视野"></label>
+        <label>门洞窥视距离<input id="cfg-doorPeerRange" type="number" step="10"></label>
+        <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
+        <label>家具锚点半径<input id="cfg-anchorRadius" type="number" step="10"></label>
+        <label>行走速度<input id="cfg-walkSpeed" type="number" step="5" min="20" max="400" title="我的小人在 2.5D 地图里的行走速度（px/s；理想公寓约 78px/m）"></label>
+        <label>转身速度<input id="cfg-turnSpeed" type="number" step="30" min="30" max="1080" title="我的小人转向时的平滑转身速度（°/s）；数值越小转视角越慢越柔"></label>
+      </div>
+    </details>
+  </div>
+</div>
+
+<div class="chat-panel">
+  <div class="chat-head">
+    <b>房子内聊天</b>
+    <label>发言身份 <select id="chat-as" style="width:120px"></select></label>
+    <label><input type="checkbox" id="chat-ai" checked> 触发酒馆模型回复</label>
+    <span class="spacer"></span>
+    <span id="chat-status" class="pill">与酒馆同步</span>
+  </div>
+  <div id="chat-log"></div>
+  <div class="chat-input">
+    <input id="chat-text" type="text" placeholder="在这里说话，消息会进入酒馆群聊…">
+    <button type="button" class="primary" id="chat-send">发送</button>
+  </div>
+  <div id="chat-notice" class="notice"></div>
+  <div id="speech-preview" class="tip"></div>
+</div>
+
+<details class="overview" open>
+  <summary>各角色能看到 / 听到什么（玩家全知视图 · 后台 cmd 同步打印这份精简摘要）</summary>
+  <div id="overview-list"></div>
+  <details class="preview">
+    <summary>展开：当前视角角色收到的独占上下文（含本房间世界观；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>
+    <textarea id="snapshot" rows="7" readonly></textarea>
+  </details>
+</details>
+
+<script type="module">
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.56';
+let P = null;
+try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
+// VRM 离线渲染的 2D 纸片小人（3D 版不使用；只给旧 2D 绘制用）
+let SPR = null;
+if (!window.__vrmOwnsView) try {
+  const r = await fetch('./sprites/manifest.json?v=' + encodeURIComponent(MY_VERSION), { cache: 'no-store' });
+  if (r.ok) SPR = await r.json();
+} catch (e) {}
+
+/* ---------------- VRM 模型目录（从资源服务 /api/info 自动读取 models/vrm 下所有 .vrm） ---------------- */
+const VRM_META = {
+  'houjou_map.vrm': { label: '北条ロイ', desc: '男 · 精简版', order: 1, sizeMB: 91.7 },
+  'yinyuan_full.vrm': { label: '音缘', desc: '女', order: 2, sizeMB: 62.8 },
+  'arisa_map.vrm': { label: 'Arisa', desc: '女 · 精简版', order: 3, sizeMB: 94.2 },
+  'yaojiayin_full.vrm': { label: '姚佳音', desc: '女', order: 4, sizeMB: 66.2 },
+  'yuna_full.vrm': { label: 'Yuna', desc: '女', order: 5, sizeMB: 21.3 },
+  'aliechka_full.vrm': { label: 'Aliechka', desc: '女', order: 6, sizeMB: 26.4 },
+  'houjou_full.vrm': { label: '北条ロイ（完整）', desc: '男 · 完整版', order: 7, sizeMB: 115.7 },
+  'feibi_full.vrm': { label: '菲比', desc: '女', order: 8, sizeMB: 168.7 },
+  'flower_full.vrm': { label: 'FlowerInTheNight', desc: '女', order: 9, sizeMB: 10.4 },
+  'reeva_full.vrm': { label: 'Reeva', desc: '女', order: 10, sizeMB: 171.3 },
+};
+let vrmCatalog = [
+  { id: 'houjou_map.vrm', label: '北条ロイ', name: '北条ロイ（男 · 精简版）', desc: '男 · 精简版', sizeMB: 91.7, order: 1 },
+  { id: 'yinyuan_full.vrm', label: '音缘', name: '音缘（女）', desc: '女', sizeMB: 62.8, order: 2 },
+];
+async function loadVrmCatalog(base) {
+  const root = String(base || '').trim().replace(/\/+$/, '');
+  if (root) {
+    try {
+      const opts = { cache: 'no-store' };
+      try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) opts.signal = AbortSignal.timeout(6000); } catch (e) {}
+      const r = await fetch(root + '/api/info', opts);
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data.models) && data.models.length) {
+          const list = data.models.map((m) => {
+            const file = String(m.name || '');
+            const meta = VRM_META[file] || {};
+            const sizeMB = m.size ? Math.round(m.size / 1048576 * 10) / 10 : (meta.sizeMB || null);
+            const label = meta.label || file.replace(/\.vrm$/i, '');
+            const desc = meta.desc || (sizeMB ? sizeMB + 'MB' : '');
+            return { id: file, label, name: label + (desc ? '（' + desc + '）' : ''), desc, sizeMB, order: meta.order || 99 };
+          }).filter(x => x.id).sort((a, b) => (a.order - b.order) || a.label.localeCompare(b.label));
+          if (list.length) vrmCatalog = list;
+        }
+      }
+    } catch (e) {}
+  }
+  try { assignDefaultVrms(); } catch (e) {}
+  try { renderSpritePick(state.actors.find(a => a.id === selectedId) || state.actors[0]); } catch (e) {}
+  return vrmCatalog;
+}
+function assignDefaultVrms() {
+  if (typeof state === 'undefined' || !state || !Array.isArray(state.actors) || !state.actors.length) return;
+  const ids = vrmCatalog.map(m => m.id).filter(Boolean);
+  if (!ids.length) return;
+  const me = (typeof myActor === 'function') ? myActor() : null;
+  const firstPref = ['houjou_map.vrm', 'houjou_full.vrm'].find(id => ids.includes(id)) || ids[0];
+  const rules = [
+    [/北条|ロイ|houjou/i, ['houjou_map.vrm', 'houjou_full.vrm']],
+    [/音缘|音媛|yinyuan/i, ['yinyuan_full.vrm']],
+    [/arisa|艾莉莎/i, ['arisa_map.vrm']],
+    [/yaojiayin|姚佳音/i, ['yaojiayin_full.vrm']],
+    [/yuna|尤娜/i, ['yuna_full.vrm']],
+    [/feibi|菲比/i, ['feibi_full.vrm']],
+    [/reeva|蕾娃/i, ['reeva_full.vrm']],
+    [/aliechka/i, ['aliechka_full.vrm']],
+    [/flower/i, ['flower_full.vrm']],
+  ];
+  state.actors.forEach((a, idx) => {
+    const nm = String(a.name || '');
+    let pick = (a.vrm && ids.includes(a.vrm)) ? a.vrm : '';
+    if (!pick && me && a.id === me.id) pick = firstPref;
+    if (!pick) {
+      for (const [re, prefs] of rules) if (re.test(nm)) { pick = prefs.find(id => ids.includes(id)) || ''; if (pick) break; }
+    }
+    if (!pick) {
+      const used = new Set(state.actors.slice(0, idx).map(x => x.vrm).filter(v => ids.includes(v)));
+      pick = ids.find(id => !used.has(id)) || ids[idx % ids.length];
+    }
+    a.vrm = pick;
+  });
+}
+function separateOverlappingActors() {
+  if (typeof state === 'undefined' || !state || !Array.isArray(state.actors) || state.actors.length < 2) return;
+  if (!P || !P.suggestSpot) return;
+  const placed = [];
+  state.actors.forEach((a, i) => {
+    let x = Number(a.x), y = Number(a.y);
+    const tooClose = (px, py) => placed.some(p => Math.hypot(px - p.x, py - p.y) < 44);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || tooClose(x, y)) {
+      const room = a.room || '客厅';
+      for (let k = 0; k < 9; k++) {
+        const sp = P.suggestSpot(mapId, room, i + k + 2);
+        if (sp && !tooClose(sp.x, sp.y)) { a.room = sp.room; a.x = sp.x; a.y = sp.y; break; }
+      }
+    }
+    placed.push({ x: Number(a.x) || 0, y: Number(a.y) || 0 });
+  });
+}
+
+const MODULE = 'house-state';
+const NS = 'http://www.w3.org/2000/svg';
+const LS_KEY = 'house-state-3d:standalone';
+// 地图几何：默认 household，init 收到 mapId 后会被替换成所选地图（农家小屋 / 理想公寓 1LDK）
+let mapId = 'house', mapName = '农家小屋（默认）', mapFloor = '#faf7f1', mapTint = null;
+let mapBlocks = [], mapRoomLabels = [], mapBounds = [30, 30, 970, 590], mapRich = false;
+let ROOMS = P && P.ROOMS ? P.ROOMS : ['客厅', '卧室', '厨房', '阳台', '厕所', '浴室', '走廊'];
+let ROOM_RECTS = P && P.ROOM_RECTS ? P.ROOM_RECTS : [
+  ['客厅',30,30,500,330], ['厨房',500,30,760,250], ['阳台',760,30,970,590],
+  ['厕所',500,250,630,420], ['浴室',630,250,760,420],
+  ['卧室',30,330,500,590], ['走廊',500,420,760,590],
+];
+let WALLS = P && P.WALLS ? P.WALLS : [
+  {x1:30,y1:30,x2:970,y2:30,kind:'solid'}, {x1:970,y1:30,x2:970,y2:590,kind:'solid'},
+  {x1:970,y1:590,x2:30,y2:590,kind:'solid'}, {x1:30,y1:590,x2:30,y2:30,kind:'solid'},
+  {x1:500,y1:30,x2:500,y2:140,kind:'solid'}, {x1:500,y1:140,x2:500,y2:210,kind:'door'},
+  {x1:500,y1:210,x2:500,y2:250,kind:'solid'}, {x1:500,y1:250,x2:500,y2:330,kind:'frosted'},
+  {x1:500,y1:330,x2:500,y2:460,kind:'solid'}, {x1:500,y1:460,x2:500,y2:530,kind:'door'},
+  {x1:500,y1:530,x2:500,y2:590,kind:'solid'},
+  {x1:760,y1:30,x2:760,y2:100,kind:'frosted'}, {x1:760,y1:100,x2:760,y2:190,kind:'door'},
+  {x1:760,y1:190,x2:760,y2:250,kind:'frosted'}, {x1:760,y1:250,x2:760,y2:420,kind:'solid'},
+  {x1:760,y1:420,x2:760,y2:590,kind:'solid'},
+  {x1:500,y1:250,x2:560,y2:250,kind:'solid'}, {x1:560,y1:250,x2:615,y2:250,kind:'door'},
+  {x1:615,y1:250,x2:760,y2:250,kind:'solid'},
+  {x1:630,y1:250,x2:630,y2:290,kind:'solid'}, {x1:630,y1:290,x2:630,y2:340,kind:'door'},
+  {x1:630,y1:340,x2:630,y2:420,kind:'solid'},
+  {x1:30,y1:330,x2:200,y2:330,kind:'solid'}, {x1:200,y1:330,x2:270,y2:330,kind:'door'},
+  {x1:270,y1:330,x2:500,y2:330,kind:'solid'},
+  {x1:500,y1:420,x2:660,y2:420,kind:'solid'}, {x1:660,y1:420,x2:720,y2:420,kind:'door'},
+  {x1:720,y1:420,x2:760,y2:420,kind:'solid'},
+];
+let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
+  {name:'沙发',room:'客厅',x1:90,y1:80,x2:240,y2:135}, {name:'茶几',room:'客厅',x1:160,y1:190,x2:260,y2:235},
+  {name:'电视柜',room:'客厅',x1:60,y1:260,x2:170,y2:295}, {name:'床',room:'卧室',x1:80,y1:390,x2:230,y2:510},
+  {name:'书桌',room:'卧室',x1:320,y1:380,x2:440,y2:435}, {name:'料理台',room:'厨房',x1:540,y1:60,x2:720,y2:102},
+  {name:'餐桌',room:'厨房',x1:560,y1:160,x2:670,y2:220}, {name:'浴缸',room:'浴室',x1:650,y1:290,x2:740,y2:400},
+  {name:'洗手台',room:'厕所',x1:510,y1:280,x2:580,y2:325}, {name:'洗衣机',room:'阳台',x1:790,y1:490,x2:870,y2:560},
+  {name:'阳台椅',room:'阳台',x1:830,y1:110,x2:910,y2:160},
+];
+
+let state = { clock:'20:30', actors:[] };
+let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
+let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, fpvFov:88, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90, walkSpeed:110, turnSpeed:240 };
+let lore = '', overview = [];
+let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
+let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
+let lastInitAt = 0;
+let mapView3d = false, map3dRoam = false, map3dReady = false, map3dSrc = '', sync3dQueued = false;
+const COARSE_PTR = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
+const $ = (id) => document.getElementById(id);
+const parentTarget = () => (window.parent && window.parent !== window) ? window.parent : window.opener;
+const send = (type, extra) => {
+  const t = parentTarget();
+  if (t) t.postMessage(Object.assign({ module:MODULE, type, state }, extra || {}), location.origin);
+};
+const el = (tag, attrs, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const roomAt = (x, y) => P ? P.roomAt(x, y, ROOM_RECTS) : (ROOM_RECTS.find(r => x>=r[1]&&x<=r[3]&&y>=r[2]&&y<=r[4]) || ROOM_RECTS[0])[0];
+// 玩家自己的小人：优先按用户人设名匹配（cards 里 isUser / roster[0] = 酒馆用户名 name1）
+const userActorName = () => {
+  const u = (cards || []).find(c => c && c.isUser);
+  return (u && u.name) || (roster && roster[0]) || '我';
+};
+const myActor = () => {
+  const nm = userActorName();
+  return state.actors.find(a => a.name === nm) || state.actors.find(a => a.name === '我') || null;
+};
+const castRay = (ox, oy, ang, max, eyeH) => P ? P.castRay(ox, oy, ang, max, WALLS, FURNITURE, eyeH) : {d:max,kind:'none'};
+const sightLevel = (a, b) => P ? P.sightDetail(a, b, cfg, WALLS).level : 'none';
+const hearLevel = (src, dst, ev) => P ? P.hearLevel(src, dst, ev, cfg, WALLS) : 'none';
+const hearDetail = (src, dst, ev) => P ? P.hearDetail(src, dst, ev, cfg, WALLS) : { level:'none', keep:0, heard:'' };
+const parseTags = (text) => P ? P.parseTags(text, rules, roster) : { effective:{volume:60,radius:360,solid:42,frosted:22,door:4,targetOnly:false,label:'正常'}, rulesApplied:[], targetNames:[], unknownTags:[] };
+
+function currentSpeech(text) {
+  const raw = text || (messages.length ? messages[messages.length-1].mes : '');
+  const clean = P ? P.stripMoveTags(raw).text : raw;
+  const parsed = parseTags(clean);
+  return Object.assign({}, parsed.effective, {
+    speaker: messages.length ? messages[messages.length-1].name : '',
+    text: clean, cleanText: P ? P.stripTags(clean) : clean,
+    targetNames: parsed.targetNames, rulesApplied: parsed.rulesApplied, unknownTags: parsed.unknownTags,
+  });
+}
+
+function applyMapGeometry(nextId, name, rooms, rects, walls, furniture) {
+  const changed = String(nextId || '') !== String(mapId || '');
+  mapId = String(nextId || mapId || 'house');
+  if (name) mapName = String(name);
+  if (Array.isArray(rooms) && rooms.length) ROOMS = rooms;
+  if (Array.isArray(rects) && rects.length) ROOM_RECTS = rects;
+  if (Array.isArray(walls) && walls.length) WALLS = walls;
+  if (Array.isArray(furniture)) FURNITURE = furniture;
+  if (P && P.getMap) {
+    const mp = P.getMap(mapId);
+    ROOMS = mp.rooms; ROOM_RECTS = mp.roomRects; WALLS = mp.walls; FURNITURE = mp.furniture;
+    mapName = mp.name || mapName; mapFloor = mp.floor || '#faf7f1'; mapTint = mp.roomTint || null;
+    mapBlocks = Array.isArray(mp.blocks) ? mp.blocks : [];
+    mapRoomLabels = Array.isArray(mp.roomLabels) ? mp.roomLabels : [];
+    mapBounds = (P.mapBounds ? P.mapBounds(mp) : [30, 30, 970, 590]);
+    mapRich = !!mp.rich;
+  }
+  cfg = Object.assign({}, cfg, { mapId });
+  if (changed) {
+    // 3D 地图默认展示 3D 场景；2.5D 公寓默认展示 2.5D 平面图（右侧仅保留轻量 2D 第一人称示意）
+    mapView3d = mapId === 'apartment3d';
+    map3dRoam = false;
+  } else if (mapId !== 'apartment' && mapId !== 'apartment3d') {
+    mapView3d = false; map3dRoam = false;
+  }
+  if (changed) drawBase();
+  updateMapName();
+  try { sync3dUI(); } catch (e) {}
+}
+
+/* ---------------- 2.5D 等距投影渲染 ----------------
+ * 物理坐标直接作为等距地平面坐标，z 为拔高像素。
+ * 理想公寓（rich）使用 78px/m 等比坐标 + 厚墙板/地板材质/分类家具；
+ * 农家小屋沿用轻量等距盒子风格。
+ */
+const ISO = { k:0.70, c:Math.cos(Math.PI/6), s:0.5, ox:385, oy:45 };
+const WH = 44; // 墙高
+const iso = (x, y, z) => {
+  const zz = z || 0;
+  return { x: ISO.ox + ISO.k * (x - y) * ISO.c, y: ISO.oy + ISO.k * (x + y) * ISO.s - zz };
+};
+const isoPts = (arr) => arr.map(([x, y, z]) => { const p = iso(x, y, z || 0); return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+// 水平圆/竖面椭圆（等距装饰用）：返回 [x,y,z] 点列
+const isoCirclePts = (cx, cy, z, r, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, z || 0]); }
+  return out;
+};
+const isoEllipseY = (cx, y, cz, rx, rz, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz]); }
+  return out;
+};
+const isoEllipseX = (x, cy, cz, ry, rz, n) => {
+  const out = [], N = n || 16;
+  for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; out.push([x, cy + Math.sin(a) * ry, cz + Math.cos(a) * rz]); }
+  return out;
+};
+const unIso = (sx, sy) => {
+  const u = (sx - ISO.ox) / (ISO.k * ISO.c);
+  const v = (sy - ISO.oy) / (ISO.k * ISO.s);
+  return { x: (u + v) / 2, y: (v - u) / 2 };
+};
+const FURN_H = { '冰箱':34, '衣柜':34, '书架':30, '鞋柜':22, '料理台':22, '电视柜':16, '沙发':20, '床':13, '书桌':18, '餐桌':18, '浴缸':18, '洗手台':15, '洗衣机':22, '茶几':12, '床头柜':14, '马桶':16, '收纳柜':26, '阳台椅':14 };
+const furnH = (f) => (f.h !== undefined ? f.h : (FURN_H[f.name] !== undefined ? FURN_H[f.name] : 15));
+
+function addPoly(parent, pts, attrs) {
+  parent.appendChild(el('polygon', Object.assign({ points: isoPts(pts) }, attrs)));
+}
+function addFloorLine(parent, x1, y1, x2, y2, stroke, width) {
+  const a = iso(x1, y1), b = iso(x2, y2);
+  parent.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke, 'stroke-width':width }));
+}
+/* 等距盒体：可见面 = 南面(y2) + 东面(x2) + 顶面 */
+function drawBox(parent, x1, y1, x2, y2, H, style, opts) {
+  opts = opts || {};
+  const s1 = style[0], s2 = style[1], top = style[2], stroke = opts.stroke || '#8f8270';
+  if (opts.shadow) addPoly(parent, [[x1+7,y1+7,0],[x2+7,y1+7,0],[x2+7,y2+7,0],[x1+7,y2+7,0]], { fill:'#3a2f22', 'fill-opacity':'.12' });
+  addPoly(parent, [[x1,y2,0],[x2,y2,0],[x2,y2,H],[x1,y2,H]], { fill:s1, stroke, 'stroke-width':opts.sw || 0.8 });
+  addPoly(parent, [[x2,y1,0],[x2,y2,0],[x2,y2,H],[x2,y1,H]], { fill:s2, stroke, 'stroke-width':opts.sw || 0.8 });
+  addPoly(parent, [[x1,y1,H],[x2,y1,H],[x2,y2,H],[x1,y2,H]], { fill:top, stroke, 'stroke-width':(opts.sw || 1) + 0.1 });
+  if (opts.trim) {
+    // 墙体踢脚线 + 顶部压条：让白墙不再是平涂盒子
+    const tb = Math.min(6, H * 0.15), th = Math.min(3, H * 0.08);
+    addPoly(parent, [[x1,y2,0],[x2,y2,0],[x2,y2,tb],[x1,y2,tb]], { fill:'#9a866d', 'fill-opacity':'.62' });
+    addPoly(parent, [[x2,y1,0],[x2,y2,0],[x2,y2,tb],[x2,y1,tb]], { fill:'#8c7860', 'fill-opacity':'.62' });
+    addPoly(parent, [[x1,y2,H-th],[x2,y2,H-th],[x2,y2,H],[x1,y2,H]], { fill:'#fffdf8', 'fill-opacity':'.55' });
+    addPoly(parent, [[x2,y1,H-th],[x2,y2,H-th],[x2,y2,H],[x2,y1,H]], { fill:'#efe9dc', 'fill-opacity':'.55' });
+  }
+}
+
+const WALL_STYLE = ['#d5cbba', '#beb29e', '#f8f4eb'];
+const LOW_STYLE  = ['#cfc8bb', '#b8b1a3', '#e8e4da'];
+const KIND_STYLE = {
+  bed:      ['#c9b89d', '#b5a287', '#f3ede1'],
+  wardrobe: ['#b6936b', '#9d7c56', '#cfb086'],
+  sofa:     ['#cbc5b9', '#b5aea1', '#ebe6dc'],
+  table:    ['#bc9f76', '#a48660', '#dcc298'],
+  desk:     ['#b99b71', '#a1845b', '#d9bd91'],
+  chair:    ['#8f939b', '#7b7f87', '#b9bdc5'],
+  fridge:   ['#b9bfc4', '#a4abb1', '#e0e4e7'],
+  counter:  ['#d8d6cf', '#c2c0b8', '#f5f4ef'],
+  shelf:    ['#c9af8a', '#b39770', '#e4d0ae'],
+  tub:      ['#d8e7ea', '#c2dce1', '#f2fafb'],
+  washer:   ['#d3dada', '#bec7c7', '#eef3f3'],
+  vanity:   ['#d7dedd', '#c0cbca', '#f3f7f6'],
+  toilet:   ['#e3e8e7', '#cbd5d4', '#f9fbfa'],
+  screen:   ['#3f4449', '#2f3438', '#5c646d'],
+  default:  ['#d3c7b4', '#c2b39d', '#f0e9dc'],
+};
+
+function drawFurniture(scene, f) {
+  const kind = f.kind || 'default';
+  let style = (KIND_STYLE[kind] || KIND_STYLE.default).slice();
+  if (f.name === '吧台') style = ['#d4cfc5', '#bfb9ad', '#f1eee8'];
+  const x1 = f.x1, y1 = f.y1, x2 = f.x2, y2 = f.y2;
+  const w = x2 - x1, d = y2 - y1;
+  const H = kind === 'chair' ? 11 : furnH(f);
+  drawBox(scene, x1, y1, x2, y2, H, style, { shadow:true, stroke: kind === 'screen' ? '#2d3236' : '#8f8270' });
+  const tz = H + 0.8;
+
+  if (kind === 'bed') {
+    const pw = Math.max(18, w * 0.36);
+    [[x1 + 6, x1 + 6 + pw], [x2 - 6 - pw, x2 - 6]].forEach(([px1, px2]) => {
+      addPoly(scene, [[px1, y1+5, tz], [px2, y1+5, tz], [px2, y1+24, tz], [px1, y1+24, tz]], { fill:'#fbf8f1', stroke:'#cbbfa9', 'stroke-width':.7 });
+      addPoly(scene, [[px1, y1+24, tz], [px2, y1+24, tz], [px2, y1+24, tz+3.2], [px1, y1+24, tz+3.2]], { fill:'#e9e1d3', stroke:'#cbbfa9', 'stroke-width':.6 });
+    });
+    // 被子主体 + 床尾搭毯 + 折痕
+    addPoly(scene, [[x1+3, y1+30, tz], [x2-3, y1+30, tz], [x2-3, y2-4, tz], [x1+3, y2-4, tz]], { fill:'#e6d4bd', stroke:'#c7ab8d', 'stroke-width':.7 });
+    addPoly(scene, [[x1+3, y1+34, tz+0.4], [x2-3, y1+34, tz+0.4], [x2-3, y1+44, tz+0.4], [x1+3, y1+44, tz+0.4]], { fill:'#f2e7d7', 'fill-opacity':'.9' });
+    addPoly(scene, [[x1+3, y2-52, tz+0.3], [x2-3, y2-52, tz+0.3], [x2-3, y2-4, tz+0.3], [x1+3, y2-4, tz+0.3]], { fill:'#c58d6c', stroke:'#a87455', 'stroke-width':.7, 'fill-opacity':'.9' });
+    for (let yy = y1 + 56; yy < y2 - 10; yy += 26) {
+      addFloorLine(scene, x1 + 8, yy, x2 - 8, yy, 'rgba(150,115,82,.24)', 1);
+    }
+    // 床尾凳/脚垫
+    addPoly(scene, [[x1+10, y2-26, tz+4], [x2-10, y2-26, tz+4], [x2-10, y2-16, tz+4], [x1+10, y2-16, tz+4]], { fill:'#b98b6f', stroke:'#9c7157', 'stroke-width':.5, 'fill-opacity':'.62' });
+  } else if (kind === 'sofa') {
+    const bs = Math.min(11, w * 0.2);
+    drawBox(scene, x2 - bs, y1 + 2, x2, y2 - 2, H + 9, [style[0], style[1], '#dfd9cd'], { stroke:'#8f8270' });
+    drawBox(scene, x1, y1, x2 - bs + 1, y1 + 7, H + 3, style, { stroke:'#8f8270' });
+    drawBox(scene, x1, y2 - 7, x2 - bs + 1, y2, H + 3, style, { stroke:'#8f8270' });
+    // 座垫分块 + 靠枕
+    const midY = (y1 + y2) / 2, midX = (x1 + x2 - bs) / 2;
+    const ca = iso(x1 + 4, midY, H + 3.4), cb = iso(x2 - bs - 1, midY, H + 3.4);
+    scene.appendChild(el('line', { x1:ca.x.toFixed(1), y1:ca.y.toFixed(1), x2:cb.x.toFixed(1), y2:cb.y.toFixed(1), stroke:'rgba(110,100,85,.35)', 'stroke-width':1 }));
+    const da = iso(midX, y1 + 10, H + 3.6), db = iso(midX, y2 - 10, H + 3.6);
+    scene.appendChild(el('line', { x1:da.x.toFixed(1), y1:da.y.toFixed(1), x2:db.x.toFixed(1), y2:db.y.toFixed(1), stroke:'rgba(110,100,85,.26)', 'stroke-width':1 }));
+    const c1 = H + 8;
+    addPoly(scene, [[x1+12, y1+12, c1], [x1+12+Math.min(22,w*0.22), y1+12, c1], [x1+12+Math.min(22,w*0.22), y1+25, c1], [x1+12, y1+25, c1]], { fill:'#d7a77f', stroke:'#b88863', 'stroke-width':.6, 'fill-opacity':'.9' });
+    addPoly(scene, [[x2-bs-30, y2-32, c1], [x2-bs-12, y2-32, c1], [x2-bs-12, y2-18, c1], [x2-bs-30, y2-18, c1]], { fill:'#9fb3ae', stroke:'#7e948f', 'stroke-width':.6, 'fill-opacity':'.9' });
+  } else if (kind === 'toilet') {
+    drawBox(scene, x1 + 5, y1 + 2, x2 - 5, y1 + 16, 20, style, { stroke:'#9aa7a6' });
+    addPoly(scene, [[x1+14, y1+5, 20.5], [x2-14, y1+5, 20.5], [x2-14, y1+12, 20.5], [x1+14, y1+12, 20.5]], { fill:'#eef4f3', stroke:'#b7c4c3', 'stroke-width':.5 });
+    const bowl = isoCirclePts((x1+x2)/2, y1 + 38, tz, Math.min(w*0.36, 16), 18).map(p => [p[0], p[1] * 1.0 + 2, p[2]]);
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 36, H + 1.2, Math.min(w*0.38, 18), 20), { fill:'#fbfdfd', stroke:'#aab9b8', 'stroke-width':.9 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 39, H + 1.8, Math.min(w*0.24, 11), 16), { fill:'#e6eff0', stroke:'#bccaca', 'stroke-width':.6 });
+  } else if (kind === 'tub') {
+    addPoly(scene, [[x1+8, y1+8, tz], [x2-8, y1+8, tz], [x2-10, y2-8, tz], [x1+10, y2-8, tz]], { fill:'#bfe0e9', stroke:'#93b9c3', 'stroke-width':1 });
+    addPoly(scene, [[x1+14, y1+13, tz+0.4], [x2-14, y1+13, tz+0.4], [x2-16, y2-13, tz+0.4], [x1+16, y2-13, tz+0.4]], { fill:'#d8edf3', stroke:'#a7c9d2', 'stroke-width':.6, 'fill-opacity':'.85' });
+    const ha = iso(x1+18, y1+19, tz+0.5), hb = iso(x2-20, y1+19, tz+0.5);
+    scene.appendChild(el('line', { x1:ha.x.toFixed(1), y1:ha.y.toFixed(1), x2:hb.x.toFixed(1), y2:hb.y.toFixed(1), stroke:'rgba(255,255,255,.62)', 'stroke-width':1.3 }));
+    // 排水口 + 龙头
+    addPoly(scene, isoCirclePts(x1 + 22, y1 + 24, tz+0.7, 3.2, 10), { fill:'#9fb9c0', stroke:'#7e9da5', 'stroke-width':.5 });
+    addPoly(scene, isoCirclePts(x2 - 25, y1 + 22, tz+0.7, 3.2, 10), { fill:'#9fb9c0', stroke:'#7e9da5', 'stroke-width':.5 });
+    const fa = iso(x2 - 8, y1 + 14, H - 2), fb = iso(x2 - 8, y1 + 14, H + 9);
+    scene.appendChild(el('line', { x1:fa.x.toFixed(1), y1:fa.y.toFixed(1), x2:fb.x.toFixed(1), y2:fb.y.toFixed(1), stroke:'#8b9aa0', 'stroke-width':2, 'stroke-linecap':'round' }));
+    const fc = iso(x2 - 14, y1 + 14, H + 9);
+    scene.appendChild(el('line', { x1:fb.x.toFixed(1), y1:fb.y.toFixed(1), x2:fc.x.toFixed(1), y2:fc.y.toFixed(1), stroke:'#8b9aa0', 'stroke-width':2, 'stroke-linecap':'round' }));
+  } else if (kind === 'counter') {
+    // 橱柜门缝 + 台面水槽/灶台 + 龙头
+    for (let i = 1; i <= 3; i++) {
+      const xx = x1 + w * i / 4;
+      const a = iso(xx, y2, 2), b = iso(xx, y2, H - 3);
+      scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(120,116,108,.32)', 'stroke-width':.9 }));
+    }
+    addPoly(scene, [[x1+10, y1+10, tz], [x1+42, y1+10, tz], [x1+42, y2-10, tz], [x1+10, y2-10, tz]], { fill:'#d3e3e8', stroke:'#9eb7be', 'stroke-width':.9 });
+    addPoly(scene, [[x1+14, y1+14, tz+0.3], [x1+38, y1+14, tz+0.3], [x1+38, y2-14, tz+0.3], [x1+14, y2-14, tz+0.3]], { fill:'#e6f1f4', stroke:'#b6cbd0', 'stroke-width':.5 });
+    const fbase = iso(x1 + 26, y1 + 13, tz), ftop = iso(x1 + 26, y1 + 13, tz + 8), fspout = iso(x1 + 36, y1 + 13, tz + 8);
+    scene.appendChild(el('polyline', { points:[fbase.x.toFixed(1)+','+fbase.y.toFixed(1), ftop.x.toFixed(1)+','+ftop.y.toFixed(1), fspout.x.toFixed(1)+','+fspout.y.toFixed(1)], fill:'none', stroke:'#7f9299', 'stroke-width':1.8, 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+    addPoly(scene, [[x2-48, y1+9, tz], [x2-10, y1+9, tz], [x2-10, y2-9, tz], [x2-48, y2-9, tz]], { fill:'#3f4448', stroke:'#25292c', 'stroke-width':.7, 'fill-opacity':'.88' });
+    [[x2-38, y1+20], [x2-20, y1+20], [x2-38, y2-20], [x2-20, y2-20]].forEach(([bx, by]) => {
+      addPoly(scene, isoCirclePts(bx, by, tz+0.4, 4.2, 10), { fill:'#6f767b', stroke:'#25292c', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(bx, by, tz+0.6, 2.0, 8), { fill:'#3b4044' });
+    });
+    // 台面小物：砧板/调味瓶
+    addPoly(scene, [[x1+48, y1+12, tz+0.2], [x1+62, y1+12, tz+0.2], [x1+62, y2-14, tz+0.2], [x1+48, y2-14, tz+0.2]], { fill:'#d8b88e', stroke:'#b5946d', 'stroke-width':.5 });
+  } else if (kind === 'washer') {
+    addPoly(scene, [[x1+5, y1+5, tz], [x2-5, y1+5, tz], [x2-5, y2-5, tz], [x1+5, y2-5, tz]], { fill:'#cbd7da', stroke:'#a7b6b9', 'stroke-width':.8 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, (y1+y2)/2, tz+0.4, Math.min(w, d) * 0.28, 20), { fill:'#e4eef0', stroke:'#9fb2b5', 'stroke-width':.7 });
+    // 滚筒门（南面）+ 控制面板
+    const cx = (x1 + x2) / 2, cz = H * 0.52, rr = Math.min(w, H) * 0.27;
+    addPoly(scene, isoEllipseY(cx, y2 + 0.4, cz, rr, rr * 0.9, 20), { fill:'#7f9196', stroke:'#56696e', 'stroke-width':1 });
+    addPoly(scene, isoEllipseY(cx, y2 + 0.7, cz, rr * 0.72, rr * 0.65, 18), { fill:'#b9d6dd', stroke:'#6f8a91', 'stroke-width':.7, 'fill-opacity':'.9' });
+    const ka = iso(x1 + 8, y2 + 0.6, H - 5), kb = iso(x2 - 8, y2 + 0.6, H - 5);
+    scene.appendChild(el('line', { x1:ka.x.toFixed(1), y1:ka.y.toFixed(1), x2:kb.x.toFixed(1), y2:kb.y.toFixed(1), stroke:'#9fb1b5', 'stroke-width':1.2 }));
+  } else if (kind === 'vanity') {
+    addPoly(scene, [[x1+9, y1+9, tz], [x2-9, y1+9, tz], [x2-9, y2-14, tz], [x1+9, y2-14, tz]], { fill:'#edf3f3', stroke:'#aabdbc', 'stroke-width':.8 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 28, tz+0.4, Math.min(w*0.30, 16), 20), { fill:'#cfe2e6', stroke:'#9db6bb', 'stroke-width':.8 });
+    addPoly(scene, isoCirclePts((x1+x2)/2, y1 + 28, tz+0.7, Math.min(w*0.20, 10), 16), { fill:'#e7f2f4', stroke:'#b9cdd1', 'stroke-width':.5 });
+    const fb = iso((x1+x2)/2, y1 + 10, tz), ft = iso((x1+x2)/2, y1 + 10, tz + 7), fs = iso((x1+x2)/2, y1 + 17, tz + 7);
+    scene.appendChild(el('polyline', { points:[fb.x.toFixed(1)+','+fb.y.toFixed(1), ft.x.toFixed(1)+','+ft.y.toFixed(1), fs.x.toFixed(1)+','+fs.y.toFixed(1)], fill:'none', stroke:'#7f9299', 'stroke-width':1.7, 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+    // 台面瓶罐
+    addPoly(scene, isoCirclePts(x2 - 16, y1 + 20, tz+0.5, 3.2, 10), { fill:'#d7a7a0', stroke:'#b1837c', 'stroke-width':.5 });
+    addPoly(scene, isoCirclePts(x2 - 24, y1 + 15, tz+0.5, 2.5, 10), { fill:'#a9c3a7', stroke:'#839d81', 'stroke-width':.5 });
+  } else if (kind === 'table' || kind === 'desk') {
+    const isBar = f.name === '吧台';
+    addPoly(scene, [[x1+3, y1+3, tz], [x2-3, y1+3, tz], [x2-3, y2-3, tz], [x1+3, y2-3, tz]], { fill: isBar ? '#f4f1ea' : '#e2cba5', stroke: isBar ? '#beb6a7' : '#bfa37d', 'stroke-width':.8 });
+    if (isBar) {
+      // 吧台杯垫/酒杯
+      for (let i = 0; i < 3; i++) {
+        const bx = x1 + 24 + i * 38, by = y2 - 10;
+        addPoly(scene, isoCirclePts(bx, by, tz+0.4, 5.2, 12), { fill:'#d8d2c6', stroke:'#b6afa2', 'stroke-width':.5 });
+        addPoly(scene, isoCirclePts(bx, by, tz+0.7, 2.4, 10), { fill:'#b8825d', stroke:'#956443', 'stroke-width':.4 });
+      }
+    } else if (f.name === '餐桌') {
+      addPoly(scene, isoCirclePts((x1+x2)/2, (y1+y2)/2, tz+0.4, 14, 18), { fill:'#f6f1e7', stroke:'#c7b8a1', 'stroke-width':.7 });
+      [[x1+14, (y1+y2)/2], [x2-14, (y1+y2)/2]].forEach(([px, py]) => addPoly(scene, isoCirclePts(px, py, tz+0.4, 8, 14), { fill:'#fbf8f2', stroke:'#c7b8a1', 'stroke-width':.6 }));
+    } else if (kind === 'desk') {
+      addPoly(scene, [[x1+8, y1+8, tz+0.3], [x2-22, y1+8, tz+0.3], [x2-22, y1+26, tz+0.3], [x1+8, y1+26, tz+0.3]], { fill:'#2e3236', stroke:'#1f2225', 'stroke-width':.5 });
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 7; c++) {
+        const kx = x1 + 12 + c * ((w - 40) / 8), ky = y1 + 12 + r * 6;
+        addPoly(scene, [[kx, ky, tz+0.5], [kx+3.2, ky, tz+0.5], [kx+3.2, ky+2.6, tz+0.5], [kx, ky+2.6, tz+0.5]], { fill:'#c9cdd1', 'fill-opacity':'.75' });
+      }
+      addPoly(scene, isoCirclePts(x2 - 16, y1 + 22, tz+0.4, 4.2, 10), { fill:'#d9dde0', stroke:'#a8afb4', 'stroke-width':.5 });
+    } else {
+      // 茶几：书 + 杯子
+      addPoly(scene, [[x1+14, y1+14, tz+0.4], [x1+38, y1+14, tz+0.4], [x1+38, y1+30, tz+0.4], [x1+14, y1+30, tz+0.4]], { fill:'#8fa6a1', stroke:'#6f8782', 'stroke-width':.5 });
+      addPoly(scene, [[x1+17, y1+16, tz+2.2], [x1+36, y1+16, tz+2.2], [x1+36, y1+29, tz+2.2], [x1+17, y1+29, tz+2.2]], { fill:'#e9ddc8', stroke:'#bfae94', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(x2 - 14, y2 - 16, tz+0.5, 4.0, 12), { fill:'#f2eee7', stroke:'#bfb6a7', 'stroke-width':.5 });
+      addPoly(scene, isoCirclePts(x2 - 14, y2 - 16, tz+0.8, 2.2, 10), { fill:'#8a5a3c' });
+    }
+  } else if (kind === 'chair') {
+    drawBox(scene, x1 + 2, y1 + 4, x1 + 9, y2 - 4, H + 10, [style[0], style[1], '#c9ccd2'], { stroke:'#74777e' });
+    addPoly(scene, [[x1+11, y1+6, H+0.6], [x2-5, y1+6, H+0.6], [x2-5, y2-6, H+0.6], [x1+11, y2-6, H+0.6]], { fill:'#9aa0a8', stroke:'#777d85', 'stroke-width':.6 });
+  } else if (kind === 'screen') {
+    // 屏幕正面发光面板 + 底座
+    addPoly(scene, [[x1+1.5, y1+5, H*0.28], [x1+1.5, y2-5, H*0.28], [x1+1.5, y2-5, H-4], [x1+1.5, y1+5, H-4]], { fill:'#5d7f8e', stroke:'#31454e', 'stroke-width':.8 });
+    addPoly(scene, [[x1+1.1, y1+8, H*0.34], [x1+1.1, y2-8, H*0.34], [x1+1.1, y2-8, H-9], [x1+1.1, y1+8, H-9]], { fill:'#a8d2df', stroke:'#7eaebb', 'stroke-width':.5, 'fill-opacity':'.75' });
+  } else if (kind === 'fridge') {
+    const zz = H * 0.62, a = iso(x1, y2, zz), b = iso(x2, y2, zz);
+    scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#899096', 'stroke-width':1.5 }));
+    const ea = iso(x2, y1, zz), eb = iso(x2, y2, zz);
+    scene.appendChild(el('line', { x1:ea.x.toFixed(1), y1:ea.y.toFixed(1), x2:eb.x.toFixed(1), y2:eb.y.toFixed(1), stroke:'#7d8489', 'stroke-width':1.3 }));
+    drawBox(scene, x2 - 11, y2 - 3, x2 - 8, y2, 24, ['#7b8388','#6f777c','#99a1a6'], { stroke:'#6b7378', sw:.5 });
+    drawBox(scene, x2 - 11, y2 - 3, x2 - 8, y2, 16, ['#7b8388','#6f777c','#99a1a6'], { stroke:'#6b7378', sw:.5 });
+    // 冰箱贴
+    addPoly(scene, [[x1+16, y2+0.3, H*0.48], [x1+24, y2+0.3, H*0.48], [x1+24, y2+0.3, H*0.48+6], [x1+16, y2+0.3, H*0.48+6]], { fill:'#d59a7f', 'fill-opacity':'.9' });
+    addPoly(scene, [[x1+30, y2+0.3, H*0.52], [x1+36, y2+0.3, H*0.52], [x1+36, y2+0.3, H*0.52+5], [x1+30, y2+0.3, H*0.52+5]], { fill:'#8fae9d', 'fill-opacity':'.9' });
+  } else if (kind === 'wardrobe' || kind === 'shelf') {
+    if (kind === 'wardrobe') {
+      for (let i = 1; i <= 2; i++) {
+        const xx = x1 + w * i / 3;
+        const a = iso(xx, y2, 2), b = iso(xx, y2, H - 2);
+        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(86,62,38,.45)', 'stroke-width':1.1 }));
+        const now = iso(xx - 5, y2 + 0.3, H * 0.48), n1 = iso(xx - 5, y2 + 0.3, H * 0.48 + 7);
+        scene.appendChild(el('line', { x1:now.x.toFixed(1), y1:now.y.toFixed(1), x2:n1.x.toFixed(1), y2:n1.y.toFixed(1), stroke:'#7b6444', 'stroke-width':1.6, 'stroke-linecap':'round' }));
+        // 东面门缝
+        const ea = iso(x2, y1 + d * i / 3, 2), eb = iso(x2, y1 + d * i / 3, H - 2);
+        scene.appendChild(el('line', { x1:ea.x.toFixed(1), y1:ea.y.toFixed(1), x2:eb.x.toFixed(1), y2:eb.y.toFixed(1), stroke:'rgba(86,62,38,.35)', 'stroke-width':1 }));
+      }
+      addPoly(scene, [[x1+6, y2+0.3, H*0.14], [x2-6, y2+0.3, H*0.14], [x2-6, y2+0.3, H*0.20], [x1+6, y2+0.3, H*0.20]], { fill:'rgba(255,250,240,.35)' });
+    } else {
+      // 鞋柜/矮柜：层板线 + 台面小物
+      const rows = H >= 22 ? 3 : 2;
+      for (let i = 1; i <= rows; i++) {
+        const zz = 2 + (H - 4) * i / (rows + 1), a = iso(x1 + 2, y2 + 0.3, zz), b = iso(x2 - 2, y2 + 0.3, zz);
+        scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'rgba(96,72,44,.42)', 'stroke-width':1 }));
+      }
+      // 顶面鞋盒/收纳篮
+      const pw = Math.max(10, w * 0.22), pd = Math.max(8, d * 0.34);
+      [[x1+6, y1+4, '#b98963'], [x1+6+pw+6, y1+4, '#d8c9ae'], [x1+6+(pw+6)*2, y1+4, '#8d9b95']].forEach(([bx, by, col]) => {
+        if (bx + pw > x2 - 3) return;
+        drawBox(scene, bx, by, bx + pw, by + pd, 5, [col, col, col], { stroke:'rgba(70,55,40,.4)', sw:.5 });
+      });
+    }
+  }
+  if (f.label !== false && w >= 34 && d >= 26) {
+    const tp = iso((x1+x2)/2, (y1+y2)/2, H + 6);
+    scene.appendChild(el('text', { x:tp.x.toFixed(1), y:tp.y.toFixed(1), 'text-anchor':'middle', fill:'#6f6455', 'font-size':10.5, 'font-weight':600, 'pointer-events':'none', 'paint-order':'stroke', stroke:'#fffdf8', 'stroke-width':2.8 }, f.name));
+  }
+}
+
+function drawGlass(scene, w) {
+  const h = WH * 0.82;
+  addPoly(scene, [[w.x1,w.y1,3],[w.x2,w.y2,3],[w.x2,w.y2,h],[w.x1,w.y1,h]], { fill:'#bfe1e9', 'fill-opacity':'.55', stroke:'#6f9eab', 'stroke-width':1.4 });
+  const a = iso(w.x1,w.y1,0), b = iso(w.x2,w.y2,0);
+  scene.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#b7a88f', 'stroke-width':4, 'stroke-linecap':'square' }));
+  const topA = iso(w.x1,w.y1,h), topB = iso(w.x2,w.y2,h);
+  scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#f6f1e7', 'stroke-width':5, 'stroke-linecap':'square' }));
+  scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#7e9ea6', 'stroke-width':1.1, 'stroke-linecap':'square' }));
+  const m0 = iso((w.x1+w.x2)/2, (w.y1+w.y2)/2, 3), m1 = iso((w.x1+w.x2)/2, (w.y1+w.y2)/2, h);
+  scene.appendChild(el('line', { x1:m0.x.toFixed(1), y1:m0.y.toFixed(1), x2:m1.x.toFixed(1), y2:m1.y.toFixed(1), stroke:'#7ea8b4', 'stroke-width':2, 'stroke-opacity':'.65' }));
+  const g0 = iso(w.x1, w.y1, 5), g1 = iso(w.x2, w.y2, h * 0.62);
+  scene.appendChild(el('line', { x1:g0.x.toFixed(1), y1:g0.y.toFixed(1), x2:g1.x.toFixed(1), y2:g1.y.toFixed(1), stroke:'#fff', 'stroke-opacity':'.3', 'stroke-width':1.6 }));
+}
+
+function drawRichBase(floor, scene, labels) {
+  const bb = mapBounds, SE = 13;
+  // 地台侧厚 + 台面
+  addPoly(floor, [[bb[0],bb[3],0],[bb[2],bb[3],0],[bb[2],bb[3],-SE],[bb[0],bb[3],-SE]], { fill:'#c0b5a3' });
+  addPoly(floor, [[bb[2],bb[1],0],[bb[2],bb[3],0],[bb[2],bb[3],-SE],[bb[2],bb[1],-SE]], { fill:'#ada18d' });
+  addPoly(floor, [[bb[0],bb[1],0],[bb[2],bb[1],0],[bb[2],bb[3],0],[bb[0],bb[3],0]], { fill:mapFloor || '#e7dfd0', stroke:'#b3a794', 'stroke-width':1.4 });
+  // 各房间地面材质
+  ROOM_RECTS.forEach(([name,x1,y1,x2,y2]) => {
+    const tint = mapTint && mapTint[name];
+    addPoly(floor, [[x1,y1,0],[x2,y1,0],[x2,y2,0],[x1,y2,0]], { fill: tint || '#f2ede3', stroke:'rgba(120,105,85,.4)', 'stroke-width':.9 });
+    if (/卧室|客厅|走廊/.test(name)) {
+      for (let x = x1 + 22; x < x2 - 4; x += 22) addFloorLine(floor, x, y1+3, x, y2-3, 'rgba(112,84,50,.10)', 1);
+    } else {
+      const step = name === '阳台' ? 46 : 32;
+      for (let x = x1 + step; x < x2 - 4; x += step) addFloorLine(floor, x, y1+2, x, y2-2, 'rgba(70,95,100,.09)', 1);
+      for (let y = y1 + step; y < y2 - 4; y += step) addFloorLine(floor, x1+2, y, x2-2, y, 'rgba(70,95,100,.09)', 1);
+    }
+  });
+  // 地毯 / 地垫：只画地板层，不影响碰撞与通行
+  if (mapRich) {
+    const rugs = [
+      [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.28)'],   // 客厅大地毯
+      [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.22)'],   // 卧室床边垫
+      [536, 42, 610, 92, '#8fa3ab', '#6e858e', 'rgba(255,255,255,.20)'],     // 厨房地垫
+      [346, 334, 404, 366, '#a9b9bd', '#7f9399', 'rgba(255,255,255,.22)'],   // 浴室地垫
+    ];
+    rugs.forEach(([x1,y1,x2,y2,fill,border,line], ri) => {
+      addPoly(floor, [[x1,y1,0.5],[x2,y1,0.5],[x2,y2,0.5],[x1,y2,0.5]], { fill, stroke:border, 'stroke-width':1.1 });
+      addPoly(floor, [[x1+5,y1+5,0.6],[x2-5,y1+5,0.6],[x2-5,y2-5,0.6],[x1+5,y2-5,0.6]], { fill:'none', stroke:line, 'stroke-width':1.2 });
+      if (ri === 0) {
+        for (let yy = y1 + 22; yy < y2 - 8; yy += 26) addFloorLine(floor, x1 + 9, yy, x2 - 9, yy, line, 1);
+      }
+    });
+  }
+  // 门洞门槛（open=餐厨开放式通口，只画一条很淡的边界提示，不做门槛）
+  WALLS.forEach((w) => {
+    if (w.kind === 'open') {
+      const a = iso(w.x1, w.y1, 1.6), b = iso(w.x2, w.y2, 1.6);
+      floor.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#c9b79a', 'stroke-width':1.4, 'stroke-dasharray':'3 7', 'stroke-opacity':'.55' }));
+      return;
+    }
+    if (w.kind !== 'door') return;
+    const t = 11, horiz = Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1);
+    let x1, y1, x2, y2;
+    if (horiz) { x1 = Math.min(w.x1,w.x2); x2 = Math.max(w.x1,w.x2); y1 = w.y1 - t/2; y2 = w.y1 + t/2; }
+    else { y1 = Math.min(w.y1,w.y2); y2 = Math.max(w.y1,w.y2); x1 = w.x1 - t/2; x2 = w.x1 + t/2; }
+    addPoly(floor, [[x1,y1,1.2],[x2,y1,1.2],[x2,y2,1.2],[x1,y2,1.2]], { fill:'#d9bc8d', stroke:'#b08a58', 'stroke-width':.8 });
+    const a = iso(w.x1,w.y1,2.2), b = iso(w.x2,w.y2,2.2);
+    floor.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#9c6b32', 'stroke-width':1.2, 'stroke-dasharray':'5 5', 'stroke-opacity':'.55' }));
+  });
+  // 收集墙体 / 结构块 / 家具，按近角深度排序
+  const items = [];
+  FURNITURE.forEach(f => items.push({ key: f.x2 + f.y2 + 6, kind:'furn', f }));
+  (mapBlocks || []).forEach(b => items.push({ key: b.x2 + b.y2 + 1, kind:'block', b }));
+  WALLS.forEach(w => {
+    if (w.kind === 'door' || w.kind === 'open') return;
+    if (w.kind === 'frosted') { items.push({ key: Math.max(w.x1,w.x2) + Math.max(w.y1,w.y2) + 4, kind:'glass', w }); return; }
+    const t = w.kind === 'low' ? 7 : 10;
+    let x1, y1, x2, y2;
+    if (Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1)) {
+      x1 = Math.min(w.x1,w.x2); x2 = Math.max(w.x1,w.x2); y1 = w.y1 - t/2; y2 = w.y1 + t/2;
+    } else {
+      y1 = Math.min(w.y1,w.y2); y2 = Math.max(w.y1,w.y2); x1 = w.x1 - t/2; x2 = w.x1 + t/2;
+    }
+    items.push({ key: x2 + y2, kind:'wall', w, r:[x1,y1,x2,y2] });
+  });
+  // 门框立柱：让门洞有门套，而不是墙上凭空缺口
+  WALLS.forEach(w => {
+    if (w.kind !== 'door') return;
+    const t = 11, jw = 4.2, jh = WH * 0.92;
+    if (Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1)) {
+      const y1 = w.y1 - t/2, y2 = w.y1 + t/2;
+      [Math.min(w.x1,w.x2), Math.max(w.x1,w.x2)].forEach((xx, i) => {
+        const xa = i ? xx - jw : xx, xb = i ? xx : xx + jw;
+        items.push({ key: xb + y2 + 1.5, kind:'jamb', r:[xa, y1, xb, y2, jh] });
+      });
+    } else {
+      const x1 = w.x1 - t/2, x2 = w.x1 + t/2;
+      [Math.min(w.y1,w.y2), Math.max(w.y1,w.y2)].forEach((yy, i) => {
+        const ya = i ? yy - jw : yy, yb = i ? yy : yy + jw;
+        items.push({ key: x2 + yb + 1.5, kind:'jamb', r:[x1, ya, x2, yb, jh] });
+      });
+    }
+  });
+  items.sort((a, b) => a.key - b.key);
+  items.forEach((it) => {
+    if (it.kind === 'furn') drawFurniture(scene, it.f);
+    else if (it.kind === 'glass') drawGlass(scene, it.w);
+    else if (it.kind === 'jamb') {
+      const r = it.r;
+      drawBox(scene, r[0], r[1], r[2], r[3], r[4], ['#c9b28b', '#b49d76', '#e9dcc3'], { stroke:'#8f7a5d', sw:.7 });
+    } else if (it.kind === 'block') {
+      const b = it.b;
+      drawBox(scene, b.x1, b.y1, b.x2, b.y2, WH, WALL_STYLE, { stroke:'#8f8270', trim:true });
+    } else {
+      const w = it.w, r = it.r, low = w.kind === 'low';
+      drawBox(scene, r[0], r[1], r[2], r[3], low ? 20 : WH, low ? LOW_STYLE : WALL_STYLE, { shadow:true, stroke:'#8d816e', sw:.9, trim:true });
+    }
+  });
+  if (mapRoomLabels && mapRoomLabels.length) {
+    mapRoomLabels.forEach((rl) => {
+      const p = iso(rl.x, rl.y, 3);
+      labels.appendChild(el('text', { x:p.x.toFixed(1), y:(p.y + 4).toFixed(1), 'text-anchor':'middle', fill:'#7a6e5d', 'font-size':12.5, 'font-weight':700, 'pointer-events':'none', 'paint-order':'stroke', stroke:'#fffdf8', 'stroke-width':3.4 }, rl.name));
+    });
+  }
+}
+
+/* 农家小屋：沿用原轻量等距盒子风格 */
+function drawLegacyBase(floor, scene, labels) {
+  const outer = [[30,30],[970,30],[970,590],[30,590]];
+  floor.appendChild(el('polygon', { points: isoPts([[30,30,-12],[970,30,-12],[970,590,-12],[30,590,-12]]), fill:'#bfb4a2', opacity:'.55' }));
+  floor.appendChild(el('polygon', { points: isoPts(outer), fill:mapFloor || '#faf7f1', stroke:'#b9ad9b', 'stroke-width':1.2 }));
+  ROOM_RECTS.forEach(([name,x1,y1,x2,y2]) => {
+    const tint = mapTint && mapTint[name];
+    floor.appendChild(el('polygon', { points: isoPts([[x1,y1],[x2,y1],[x2,y2],[x1,y2]]), fill: tint || (mapTint ? '#f2ede3' : 'none'), 'fill-opacity': tint ? '.85' : '.28', stroke:'#cfc5b5', 'stroke-width':'.8', 'stroke-dasharray':'3 4' }));
+  });
+  WALLS.forEach((w) => {
+    if (w.kind !== 'door') return;
+    const a = iso(w.x1, w.y1), b = iso(w.x2, w.y2);
+    floor.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#c8a97c', 'stroke-width':3, 'stroke-dasharray':'6 5', 'stroke-linecap':'round' }));
+  });
+  const items = [];
+  FURNITURE.forEach((f) => items.push({ key: (f.x1 + f.x2 + f.y1 + f.y2) / 2 - 60, kind:'furn', f }));
+  WALLS.forEach((w) => {
+    if (w.kind === 'door' || w.kind === 'open') return;
+    items.push({ key: (w.x1 + w.x2 + w.y1 + w.y2) / 2 - 60, kind:'wall', w });
+  });
+  items.sort((a, b) => a.key - b.key);
+  items.forEach((it) => {
+    if (it.kind === 'furn') {
+      const f = it.f, H = furnH(f);
+      const cx = (f.x1 + f.x2) / 2, cy = (f.y1 + f.y2) / 2;
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1+7,f.y1+7],[f.x2+7,f.y1+7],[f.x2+7,f.y2+7],[f.x1+7,f.y2+7]]), fill:'#3a2f22', 'fill-opacity':'.13' }));
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1,f.y2,0],[f.x2,f.y2,0],[f.x2,f.y2,H],[f.x1,f.y2,H]]), fill:'#d3c7b4', stroke:'#b6a993', 'stroke-width':.8 }));
+      scene.appendChild(el('polygon', { points: isoPts([[f.x2,f.y1,0],[f.x2,f.y2,0],[f.x2,f.y2,H],[f.x2,f.y1,H]]), fill:'#c2b39d', stroke:'#b6a993', 'stroke-width':.8 }));
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1,f.y1,H],[f.x2,f.y1,H],[f.x2,f.y2,H],[f.x1,f.y2,H]]), fill:'#f0e9dc', stroke:'#b6a993', 'stroke-width':.9 }));
+      if (f.x2 - f.x1 >= 52 && f.y2 - f.y1 >= 24) {
+        const tp = iso(cx, cy, H);
+        scene.appendChild(el('text', { x:tp.x.toFixed(1), y:(tp.y+3.5).toFixed(1), 'text-anchor':'middle', fill:'#8b7e6c', 'font-size':10.5, 'pointer-events':'none' }, f.name));
+      }
+    } else {
+      const w = it.w, isFrost = w.kind === 'frosted';
+      if (isFrost) {
+        scene.appendChild(el('polygon', { points: isoPts([[w.x1,w.y1,0],[w.x2,w.y2,0],[w.x2,w.y2,WH*0.78],[w.x1,w.y1,WH*0.78]]), fill:'#cfe3e8', 'fill-opacity':'.82', stroke:'#7ea8b4', 'stroke-width':1.4 }));
+        const topA = iso(w.x1, w.y1, WH*0.78), topB = iso(w.x2, w.y2, WH*0.78);
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#f2f8f9', 'stroke-width':4.5, 'stroke-linecap':'square' }));
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#7ea8b4', 'stroke-width':1, 'stroke-linecap':'square' }));
+      } else {
+        scene.appendChild(el('polygon', { points: isoPts([[w.x1,w.y1,0],[w.x2,w.y2,0],[w.x2,w.y2,WH],[w.x1,w.y1,WH]]), fill:'#c7bdac', stroke:'#9b8c78', 'stroke-width':1 }));
+        const topA = iso(w.x1, w.y1, WH), topB = iso(w.x2, w.y2, WH);
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#f4efe6', 'stroke-width':5, 'stroke-linecap':'square' }));
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#9b8c78', 'stroke-width':.9, 'stroke-linecap':'square' }));
+      }
+    }
+  });
+  ROOM_RECTS.forEach(([name,x1,y1,x2,y2]) => {
+    const p = iso((x1 + x2) / 2, (y1 + y2) / 2);
+    labels.appendChild(el('text', { x:p.x.toFixed(1), y:(p.y + 4).toFixed(1), 'text-anchor':'middle', fill:'#867c6e', 'font-size':12, 'font-weight':700, 'pointer-events':'none', 'paint-order':'stroke', stroke:'#fffdf8', 'stroke-width':3 }, name));
+  });
+}
+
+function drawBase() {
+  const floor = $('floor'), scene = $('furniture'), walls = $('walls'), labels = $('labels');
+  floor.innerHTML = ''; scene.innerHTML = ''; walls.innerHTML = ''; labels.innerHTML = '';
+  if (mapRich) drawRichBase(floor, scene, labels);
+  else drawLegacyBase(floor, scene, labels);
+  updateMapName();
+}
+function updateMapName() {
+  const mn = $('map-name');
+  if (mn) mn.textContent = '地图：' + mapName;
+}
+
+function drawOverlay() {
+  const g = $('overlay'); g.innerHTML = '';
+  const v = state.actors.find(a => a.id === selectedId) || state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const sp = state.actors.find(a => a.id === speakerId) || state.actors.find(a => a.id === viewerId) || v;
+  if (!v) return;
+  const fa = (v.facing||0)*Math.PI/180, half = (cfg.fov||68)*Math.PI/180;
+  const range = cfg.sightRange || 340;
+  const eyeH = Number(cfg.eyeHeight || 1.5);
+  // 视锥从眼睛出发：eyeZ 与小人头部眼睛位置对齐（无小人时落到圆点中心），地面落点再投回 z=0，形成有高度差的斜锥
+  const eyeZ = SPR_IDS.length ? Math.round(SPR_H * 0.72) : 22;
+  const eyeP = iso(v.x, v.y, eyeZ), footP = iso(v.x, v.y, 0);
+  // 72 条水平射线（眼高平面）：实墙/磨砂玻璃/高家具切断视线；低墙、吧台、矮家具可越过
+  const rays = 72;
+  const arcPts = [], arcStr = [];
+  for (let i=0;i<=rays;i++) {
+    const ang = fa - half + (2*half)*i/rays;
+    const hit = castRay(v.x, v.y, ang, range, eyeH);
+    const gx = v.x + Math.cos(ang)*hit.d, gy = v.y + Math.sin(ang)*hit.d;
+    const p = iso(gx, gy, 0);
+    arcPts.push(p);
+    arcStr.push(p.x.toFixed(1) + ',' + p.y.toFixed(1));
+  }
+  // 地面可见足迹
+  const footPts = isoPts([[v.x, v.y, 0]]) + ' ' + arcStr.join(' ');
+  g.appendChild(el('polygon', { points:footPts, fill:'#f0c07a', 'fill-opacity':'.16', stroke:'none' }));
+  // 从眼睛到地面边界的斜锥面（高度差主体）
+  const conePts = eyeP.x.toFixed(1) + ',' + eyeP.y.toFixed(1) + ' ' + arcStr.join(' ');
+  g.appendChild(el('polygon', { points:conePts, fill:'#ffe3ab', 'fill-opacity':'.22', stroke:'none' }));
+  // 地面边界弧线
+  g.appendChild(el('polyline', { points:arcStr.join(' '), fill:'none', stroke:'#d18a2c', 'stroke-opacity':'.62', 'stroke-width':1.3, 'stroke-linejoin':'round' }));
+  // 锥体两条侧棱：眼睛 → 视野左右边界落点
+  if (arcPts.length) {
+    const first = arcPts[0], last = arcPts[arcPts.length - 1];
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:first.x.toFixed(1), y2:first.y.toFixed(1), stroke:'#d18a2c', 'stroke-opacity':'.72', 'stroke-width':1.5, 'stroke-linecap':'round' }));
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:last.x.toFixed(1), y2:last.y.toFixed(1), stroke:'#d18a2c', 'stroke-opacity':'.72', 'stroke-width':1.5, 'stroke-linecap':'round' }));
+  }
+  // 眼睛→脚底的高度垂线 + 眼睛标记
+  g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:footP.x.toFixed(1), y2:footP.y.toFixed(1), stroke:'#b5653a', 'stroke-opacity':'.65', 'stroke-width':1.2, 'stroke-dasharray':'2 3' }));
+  g.appendChild(el('circle', { cx:eyeP.x.toFixed(1), cy:eyeP.y.toFixed(1), r:2.6, fill:'#b5653a', stroke:'#fff8ec', 'stroke-width':1.2 }));
+  // 看向其他角色：从眼睛连到对方眼睛（同样带高度）
+  for (const b of state.actors) {
+    if (b.id === v.id) continue;
+    const d = P ? P.sightDetail(v, b, cfg, WALLS) : { level:'none', via:'range' };
+    const lv = d.level;
+    if (lv === 'none') continue;
+    const c = iso(b.x, b.y, eyeZ);
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:lv==='clear'?'#3c8c72':'#d08a35', 'stroke-width':2, 'stroke-dasharray':lv==='clear'?'':'6 5', 'stroke-opacity':'.85' }));
+  }
+  if (sp) {
+    // 声音范围圈：平面圆投影成等距椭圆
+    const ring = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = i / 40 * Math.PI * 2;
+      ring.push(isoPts([[sp.x + Math.cos(a) * 150, sp.y + Math.sin(a) * 150, 0]]));
+    }
+    g.appendChild(el('polygon', { points: ring.join(' '), fill:'none', stroke:'#6f8fb5', 'stroke-width':1.2, 'stroke-dasharray':'4 6', 'stroke-opacity':'.55' }));
+    const ev = currentSpeech();
+    const sp0 = iso(sp.x, sp.y);
+    for (const b of state.actors) {
+      if (b.id === sp.id) continue;
+      const hl = hearLevel(sp, b, ev);
+      if (hl === 'none') continue;
+      const c = iso(b.x, b.y);
+      g.appendChild(el('line', { x1:sp0.x.toFixed(1), y1:sp0.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:hl==='clear'?'#3f7ec4':'#b59a6e', 'stroke-width':hl==='clear'?2.2:1.4, 'stroke-dasharray':'2 7', 'stroke-opacity':'.8' }));
+    }
+  }
+}
+
+/* ---------------- 小人贴图（VRM 离线渲染的 4 朝向透明 PNG） ---------------- */
+const SPR_POOL = (SPR && Array.isArray(SPR.pool)) ? SPR.pool : [];
+const SPR_IDS = SPR_POOL.map(p => String(p.id));
+const SPR_CANVAS = (SPR && SPR.canvas) || { width:256, height:384, footY:384 };
+const SPR_H = 66; // 地图上小人显示高度（内部角色实际高度按 2m 画布比例缩放，高矮自然不同）
+const SPR_W = Math.round(SPR_H * (SPR_CANVAS.width / SPR_CANVAS.height) * 10) / 10;
+function hashStr(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+function normKey(s) { return String(s || '').toLowerCase(); }
+// 给每个角色分配一个小人：显式 sprite > 名字/头像匹配别名 > 按身份哈希到池子里（同一角色固定不变，尽量不撞车）
+function resolveSprites(actors) {
+  const assign = {}, used = new Set();
+  const norm = (s) => normKey(s);
+  (actors || []).forEach((a) => {
+    const hay = norm((a.name || '') + ' ' + (a.avatar || '') + ' ' + (a.cardId || ''));
+    let pick = '';
+    const explicit = a.sprite && SPR_IDS.includes(String(a.sprite)) ? String(a.sprite) : '';
+    if (explicit) { assign[a.id] = explicit; used.add(explicit); return; }
+    if (!pick || used.has(pick)) {
+      let best = null;
+      SPR_POOL.forEach((p) => {
+        const keys = [p.id, p.name].concat(Array.isArray(p.aliases) ? p.aliases : []).map(norm).filter(Boolean);
+        keys.forEach((k) => { if (hay.includes(k) && (!best || k.length > best.len)) best = { id: String(p.id), len: k.length }; });
+      });
+      if (best && !used.has(best.id)) pick = best.id;
+    }
+    if ((!pick || used.has(pick)) && SPR_IDS.length) {
+      const base = hashStr(String(a.cardId || a.avatar || a.name || a.id || ''));
+      for (let k = 0; k < SPR_IDS.length; k++) {
+        const cand = SPR_IDS[(base + k) % SPR_IDS.length];
+        if (!used.has(cand)) { pick = cand; break; }
+      }
+    }
+    if (!pick) pick = SPR_IDS[0] || '';
+    if (pick) used.add(pick);
+    assign[a.id] = pick;
+  });
+  return assign;
+}
+// 物理朝向角（0°=+x 地图右方，顺时针）→ 小人朝向贴图：45° 面向观众，135° 屏幕左，225° 背对，315° 屏幕右
+function spriteDirForFacing(facing) {
+  const f = (((Number(facing) || 0) - 45) % 360 + 360) % 360;
+  return ['front', 'left', 'back', 'right'][Math.round(f / 90) % 4];
+}
+
+/* ---------------- 3D 场景（原版 scene.glb）嵌入同步 ----------------
+ * 物理坐标（78px/m）→ 3D 场景坐标：场景中心在 2.5D 地图 (500.05, 309.6)，x/z 方向与地图 x/y 同向
+ * （卧室/阳台在 +z，玄关/厨房在 -z，与原始 3D 场景的 PlayerPoint(-1.19, 3.37) 落在卧室一致）。
+ */
+const APT3D_M = 78, APT3D_CX = 500.05, APT3D_CY = 309.6;
+function to3dWorld(px, py) {
+  return { x: (Number(px) - APT3D_CX) / APT3D_M, z: (Number(py) - APT3D_CY) / APT3D_M };
+}
+function yaw3dForFacing(facing) {
+  const f = (Number(facing) || 0) * Math.PI / 180;
+  // 物理朝向 (cos f, sin f) = 3D 水平朝向 (dx, dz)；相机 forward = (-sin yaw, -cos yaw)
+  return Math.atan2(-Math.cos(f), -Math.sin(f));
+}
+function isApt3dMap() { return mapId === 'apartment' || mapId === 'apartment3d'; }
+function ensure3dFrame(which) {
+  if (which !== 'map') return;
+  const wantSrc = './house3d.html?embed=1' + (map3dRoam ? '&roam=1' : '') + '&v=' + encodeURIComponent(MY_VERSION);
+  if (map3dSrc === wantSrc) return;
+  map3dSrc = wantSrc;
+  map3dReady = false;
+  $('map3d-frame').src = map3dSrc;
+}
+function sync3dUI() {
+  const apt = isApt3dMap();
+  const roam = !!(apt && mapView3d && map3dRoam);
+  const wrap = document.querySelector('.map-wrap');
+  const sw = $('map-view-switch');
+  if (sw) sw.style.display = apt ? 'flex' : 'none';
+  if (wrap) {
+    wrap.classList.toggle('mode3d', !!(apt && mapView3d));
+    wrap.classList.toggle('roam', roam);
+  }
+  const br = $('btn-map-roam');
+  if (br) {
+    br.style.display = (apt && mapView3d) ? '' : 'none';
+    br.classList.toggle('on', roam);
+    br.textContent = roam ? '回到俯瞰' : '进入漫游';
+  }
+  if ($('btn-map3d')) $('btn-map3d').classList.toggle('on', !!mapView3d && !roam);
+  if ($('btn-map2d')) $('btn-map2d').classList.toggle('on', !mapView3d);
+  const hint = $('map3d-hint');
+  if (hint) {
+    hint.textContent = roam
+      ? ('漫游中 · ' + (COARSE_PTR ? '拖动画面转头，右下角方向键移动' : '点击画面锁定鼠标转头，WASD / 方向键移动，Shift 加速') + ' · 点右上角「回到俯瞰」退出')
+      : '';
+  }
+  const box = $('fpv-box');
+  if (box) box.style.display = mapView3d ? 'none' : '';
+  if (apt && mapView3d) ensure3dFrame('map');
+  if (apt) schedule3dSync();
+}
+function schedule3dSync() {
+  if (window.__vrmOwnsView) return;
+  if (!isApt3dMap() || sync3dQueued) return;
+  if (!map3dReady) return;
+  sync3dQueued = true;
+  requestAnimationFrame(() => { sync3dQueued = false; try { sync3dNow(); } catch (e) {} });
+}
+function sync3dNow() {
+  if (!isApt3dMap() || !state || !Array.isArray(state.actors)) return;
+  const sprAssign = SPR_IDS.length ? resolveSprites(state.actors) : {};
+  const actors = state.actors.map(a => {
+    const p = to3dWorld(a.x, a.y);
+    return {
+      id: a.id, name: a.name || '', x: +p.x.toFixed(3), z: +p.z.toFixed(3),
+      facing: Number(a.facing) || 0, dir: spriteDirForFacing(a.facing),
+      sprite: sprAssign[a.id] || '', selected: a.id === selectedId,
+    };
+  });
+  // 3D 漫游时用户以“我”的身份走进去；其余时候跟当前视角角色
+  const own = map3dRoam
+    ? (state.actors.find(a => a.id === 'a1' || a.name === '我' || a.name === 'aser') || state.actors.find(a => a.id === viewerId) || state.actors[0])
+    : null;
+  const va = own || state.actors.find(a => a.id === viewerId) || state.actors[0];
+  let viewer = null;
+  if (va) {
+    const p = to3dWorld(va.x, va.y);
+    viewer = { id: va.id, x: +p.x.toFixed(3), z: +p.z.toFixed(3), yaw: +yaw3dForFacing(va.facing).toFixed(4), pitch: 0 };
+  }
+  const msg = {
+    source: 'house-state', type: 'h3d:sync', actors, viewerId: own ? own.id : viewerId,
+    viewer, eyeHeight: Number(cfg.eyeHeight) || 1.5, fpvFov: Number(cfg.fpvFov) || 88,
+  };
+  if (map3dReady) { try { $('map3d-frame').contentWindow.postMessage(msg, location.origin); } catch (e) {} }
+}
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  const d = e.data || {};
+  if (d.source !== 'house3d') return;
+  if (d.type === 'h3d:ready') {
+    const mf = $('map3d-frame');
+    if (mf && e.source === mf.contentWindow) {
+      map3dReady = true;
+      sync3dNow();
+      if (map3dRoam) { try { mf.focus(); } catch (err) {} }
+    }
+  } else if (d.type === 'h3d:select' && d.id) {
+    if (state.actors.some(a => a.id === d.id)) selectActor(d.id);
+  }
+});
+if ($('btn-map3d')) $('btn-map3d').addEventListener('click', () => {
+  if (!isApt3dMap()) return;
+  if (walk.active || walk.held.size) stopWalk(true);
+  mapView3d = true; map3dRoam = false; sync3dUI(); schedule3dSync();
+});
+if ($('btn-map2d')) $('btn-map2d').addEventListener('click', () => {
+  mapView3d = false; map3dRoam = false; sync3dUI();
+  try { render(false); } catch (e) {}
+});
+if ($('btn-map-roam')) $('btn-map-roam').addEventListener('click', () => {
+  if (!isApt3dMap() || !mapView3d) return;
+  if (walk.active || walk.held.size) stopWalk(true);
+  map3dRoam = !map3dRoam;
+  if (map3dRoam) {
+    const own = state.actors.find(a => a.id === 'a1' || a.name === '我' || a.name === 'aser') || state.actors[0];
+    if (own) {
+      viewerId = own.id;
+      const vs = $('viewer'); if (vs) vs.value = viewerId;
+      try { render(false); } catch (e) {}
+    }
+  }
+  sync3dUI();
+  schedule3dSync();
+});
+
+function drawActors() {
+  const g = $('actors'); g.innerHTML = '';
+  const defs = $('map').querySelector('defs');
+  defs.querySelectorAll('clipPath').forEach(n => n.remove());
+  const spriteAssign = SPR_IDS.length ? resolveSprites(state.actors) : {};
+  // 远的先画，近的压在上面
+  const ordered = state.actors.slice().sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  ordered.forEach((a) => {
+    const base = iso(a.x, a.y), bx = base.x, by = base.y;
+    const cy = by - 22; // 旧圆点/头像模式的圆心
+    const grp = el('g', {'data-id':a.id,style:'cursor:grab'});
+    const ang = (a.facing || 0) * Math.PI / 180;
+    const fx = a.x + Math.cos(ang) * 22, fy = a.y + Math.sin(ang) * 22;
+    const fp = iso(fx, fy);
+    grp.appendChild(el('line', { x1:bx.toFixed(1), y1:by.toFixed(1), x2:fp.x.toFixed(1), y2:fp.y.toFixed(1), stroke:'#b5653a', 'stroke-width':2.2, 'stroke-linecap':'round', 'stroke-opacity':'.62' }));
+    const sprId = spriteAssign[a.id] || '';
+    if (sprId) {
+      // 脚下影子 + 选中/视角落地圈
+      grp.appendChild(el('ellipse', { cx:bx.toFixed(1), cy:by.toFixed(1), rx:14.5, ry:5.8, fill:'#2b241a', 'fill-opacity':'.2' }));
+      if (a.id === selectedId) grp.appendChild(el('ellipse', { cx:bx.toFixed(1), cy:by.toFixed(1), rx:17.5, ry:7.4, fill:'#ffd9b8', 'fill-opacity':'.45', stroke:'#b5653a', 'stroke-width':2.4 }));
+      else if (a.id === viewerId) grp.appendChild(el('ellipse', { cx:bx.toFixed(1), cy:by.toFixed(1), rx:16.5, ry:6.9, fill:'none', stroke:'#3c6e71', 'stroke-width':1.7, 'stroke-dasharray':'4 3' }));
+      const dir = spriteDirForFacing(a.facing);
+      const sprH = SPR_H, sprW = SPR_W;
+      const imgX = bx - sprW / 2, imgY = by - sprH * (SPR_CANVAS.footY / SPR_CANVAS.height);
+      grp.appendChild(el('image', { href:'./sprites/' + sprId + '_' + dir + '.png?v=' + encodeURIComponent(MY_VERSION), x:imgX.toFixed(1), y:imgY.toFixed(1), width:sprW, height:sprH, preserveAspectRatio:'xMidYMid meet', style:'pointer-events:none' }));
+      grp.appendChild(el('text', { x:bx.toFixed(1), y:(imgY - 2.5).toFixed(1), 'text-anchor':'middle', fill:'#2b2823', 'font-size':12, 'font-weight':700, 'paint-order':'stroke', stroke:'#fffdf9', 'stroke-width':3 }, a.name));
+    } else {
+      // 没有小人池时的旧表现：圆点或角色卡头像
+      grp.appendChild(el('ellipse', { cx:bx.toFixed(1), cy:by.toFixed(1), rx:16, ry:6.5, fill:'#2b241a', 'fill-opacity':'.18' }));
+      grp.appendChild(el('circle', { cx:bx.toFixed(1), cy:cy.toFixed(1), r:16, fill:a.id===selectedId?'#fff0e4':'#fffdf9', stroke:a.id===selectedId?'#b5653a':'#7c7468', 'stroke-width':a.id===selectedId?3:2 }));
+      if (a.avatar) {
+        const cid = 'clip-'+String(a.id).replace(/[^a-zA-Z0-9_-]/g,'');
+        const cp = el('clipPath', {id:cid}); cp.appendChild(el('circle',{cx:bx.toFixed(1),cy:cy.toFixed(1),r:15})); defs.appendChild(cp);
+        grp.appendChild(el('image', {href:a.avatar,x:(bx-16).toFixed(1),y:(cy-16).toFixed(1),width:32,height:32,'clip-path':'url(#'+cid+')',preserveAspectRatio:'xMidYMid slice'}));
+      } else grp.appendChild(el('circle', {cx:bx.toFixed(1), cy:cy.toFixed(1), r:6, fill:a.id===viewerId?'#3c6e71':'#b5653a'}));
+      grp.appendChild(el('text', { x:bx.toFixed(1), y:(cy-21).toFixed(1), 'text-anchor':'middle', fill:'#2b2823', 'font-size':12, 'font-weight':700, 'paint-order':'stroke', stroke:'#fffdf9', 'stroke-width':3 }, a.name));
+    }
+    grp.addEventListener('pointerdown', (e) => { e.stopPropagation(); selectActor(a.id); startDrag(e, a.id); });
+    g.appendChild(grp);
+  });
+}
+
+/* ---------------- 第一人称视角预览（纯 Canvas 2D 透视投影，无 Three.js） ---------------- */
+const FPV_M = 78;          // 与地图一致：78px = 1m
+const FPV_NEAR = 12;       // 近裁剪面（px）
+const FPV_IMGS = {};
+function fpvImage(id, dir) {
+  const key = id + '_' + dir;
+  if (FPV_IMGS[key]) return FPV_IMGS[key].ok ? FPV_IMGS[key].el : null;
+  const im = new Image();
+  const rec = { el:im, ok:false };
+  FPV_IMGS[key] = rec;
+  im.onload = () => { rec.ok = true; try { drawFirstPerson(); } catch (e) {} };
+  im.src = './sprites/' + key + '.png?v=' + encodeURIComponent(MY_VERSION);
+  return null;
+}
+function fpvShade(hex, k) {
+  if (!hex || hex[0] !== '#') return hex;
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return 'rgb(' + ch((n >> 16) & 255) + ',' + ch((n >> 8) & 255) + ',' + ch(n & 255) + ')';
+}
+function drawFirstPerson() {
+  if (window.__vrmOwnsView) return; // 3D 版舞台由 three.js 负责，旧 2D 预览不画也不加载纸片人
+  if (mapView3d) return; // 3D 主画面模式不画右侧 2D 预览（已隐藏）
+  const cv = $('fpv-canvas'); if (!cv) return;
+  const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height;
+  const a = state.actors.find(x => x.id === viewerId) || state.actors.find(x => x.id === selectedId) || state.actors[0];
+  const nameEl = $('fpv-name');
+  if (nameEl) nameEl.textContent = a ? (a.name + ' · ' + Math.round(((Number(a.facing) || 0) + 360) % 360) + '°') : '（无角色）';
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#e9e5dd'); sky.addColorStop(0.5, '#ddd6c9'); sky.addColorStop(1, '#c9c0ae');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  if (!a) return;
+
+  const eyeH = Math.max(0.2, Math.min(2.4, Number(cfg.eyeHeight || 1.5)));
+  const camX = a.x, camY = a.y, camZ = eyeH * FPV_M;
+  const hd = (Number(a.facing) || 0) * Math.PI / 180;
+  const cosH = Math.cos(hd), sinH = Math.sin(hd);
+  const fovDeg = Math.max(40, Math.min(130, Number(cfg.fpvFov) || 88));
+  const fov = fovDeg * Math.PI / 180;
+  const focal = (W / 2) / Math.tan(fov / 2);
+  const toCam = (p) => {
+    const dx = p[0] - camX, dy = p[1] - camY;
+    return { fwd: dx * cosH + dy * sinH, right: dx * (-sinH) + dy * cosH, up: (p[2] || 0) - camZ };
+  };
+  // 近平面裁剪 + 透视投影
+  const projPoly = (pts3) => {
+    const poly = pts3.map(toCam), out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i], B = poly[(i + 1) % poly.length];
+      const ain = A.fwd >= FPV_NEAR, bin = B.fwd >= FPV_NEAR;
+      if (ain) out.push(A);
+      if (ain !== bin) {
+        const t = (FPV_NEAR - A.fwd) / (B.fwd - A.fwd);
+        out.push({ fwd:FPV_NEAR, right:A.right + (B.right - A.right) * t, up:A.up + (B.up - A.up) * t });
+      }
+    }
+    if (out.length < 3) return null;
+    return out.map(p => ({ x:W / 2 + focal * (p.right / p.fwd), y:H / 2 - focal * (p.up / p.fwd) }));
+  };
+  const fillPoly = (sp, fill, alpha, stroke) => {
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    sp.forEach((pt, i) => { if (i) ctx.lineTo(pt.x, pt.y); else ctx.moveTo(pt.x, pt.y); });
+    ctx.closePath(); ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.8; ctx.stroke(); }
+    ctx.restore();
+  };
+  // 各房间地板色块（先铺地面）
+  ROOM_RECTS.forEach(([name, x1, y1, x2, y2]) => {
+    const sp = projPoly([[x1,y1,0],[x2,y1,0],[x2,y2,0],[x1,y2,0]]);
+    if (sp) fillPoly(sp, (mapTint && mapTint[name]) || mapFloor || '#e7dfd0', 1, null);
+  });
+  // 近平面裁剪后的 3D 线段（只往当前 path 追加，便于批量 stroke）
+  const pathLine3 = (p1, p2) => {
+    let A = toCam(p1), B = toCam(p2);
+    if (A.fwd < FPV_NEAR && B.fwd < FPV_NEAR) return;
+    if (A.fwd < FPV_NEAR) { const t = (FPV_NEAR - A.fwd) / (B.fwd - A.fwd); A = { fwd:FPV_NEAR, right:A.right + (B.right - A.right) * t, up:A.up + (B.up - A.up) * t }; }
+    if (B.fwd < FPV_NEAR) { const t = (FPV_NEAR - B.fwd) / (A.fwd - B.fwd); B = { fwd:FPV_NEAR, right:B.right + (A.right - B.right) * t, up:B.up + (A.up - B.up) * t }; }
+    ctx.moveTo(W / 2 + focal * (A.right / A.fwd), H / 2 - focal * (A.up / A.fwd));
+    ctx.lineTo(W / 2 + focal * (B.right / B.fwd), H / 2 - focal * (B.up / B.fwd));
+  };
+  // 地板材质：木地板长条 / 厨卫瓷砖网格（只画视野附近 7.5m，按房间裁剪）
+  const VIEW_R = 7.5 * FPV_M;
+  ROOM_RECTS.forEach(([name, rx1, ry1, rx2, ry2]) => {
+    const isWood = /卧室|客厅|走廊|玄关/.test(name);
+    const step = 0.5 * FPV_M;
+    const vx1 = Math.max(rx1, camX - VIEW_R), vx2 = Math.min(rx2, camX + VIEW_R);
+    const vy1 = Math.max(ry1, camY - VIEW_R), vy2 = Math.min(ry2, camY + VIEW_R);
+    if (vx1 >= vx2 || vy1 >= vy2) return;
+    ctx.beginPath();
+    for (let gx = Math.ceil(vx1 / step) * step; gx <= vx2; gx += step) pathLine3([gx, vy1, 0], [gx, vy2, 0]);
+    for (let gy = Math.ceil(vy1 / step) * step; gy <= vy2; gy += step) pathLine3([vx1, gy, 0], [vx2, gy, 0]);
+    ctx.strokeStyle = isWood ? 'rgba(104,78,46,.12)' : 'rgba(68,96,102,.14)';
+    ctx.lineWidth = 1; ctx.stroke();
+    if (isWood) {
+      ctx.beginPath();
+      const seam = 1.5 * FPV_M;
+      for (let gy = Math.ceil(vy1 / seam) * seam; gy <= vy2; gy += seam) pathLine3([vx1, gy, 0], [vx2, gy, 0]);
+      ctx.strokeStyle = 'rgba(92,66,38,.08)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  });
+  // 地毯/地垫（纯装饰，不参与碰撞）
+  const rugs = mapRich ? [
+    [556, 386, 714, 565, '#b9a58d', '#8f7a62', 'rgba(255,248,236,.26)'],
+    [352, 486, 398, 572, '#9fae9f', '#778a78', 'rgba(255,255,255,.20)'],
+    [536, 42, 610, 92, '#8fa3ab', '#6e858e', 'rgba(255,255,255,.18)'],
+    [346, 334, 404, 366, '#a9b9bd', '#7f9399', 'rgba(255,255,255,.20)'],
+  ] : [];
+  rugs.forEach(([x1,y1,x2,y2,fill,border,line], ri) => {
+    const sp = projPoly([[x1,y1,1],[x2,y1,1],[x2,y2,1],[x1,y2,1]]);
+    if (sp) fillPoly(sp, fill, 1, border);
+    const sp2 = projPoly([[x1+5,y1+5,1.5],[x2-5,y1+5,1.5],[x2-5,y2-5,1.5],[x1+5,y2-5,1.5]]);
+    if (sp2) fillPoly(sp2, line, 1, null);
+    if (ri === 0) {
+      for (let yy = y1 + 22; yy < y2 - 8; yy += 26) {
+        ctx.beginPath(); pathLine3([x1+9, yy, 2], [x2-9, yy, 2]);
+        ctx.strokeStyle = 'rgba(255,248,236,.22)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+  });
+  // 家具在地板上的接触阴影（先铺在地板层）
+  FURNITURE.forEach(f => {
+    const sp = projPoly([[f.x1+5,f.y1+5,1],[f.x2+9,f.y1+5,1],[f.x2+9,f.y2+9,1],[f.x1+5,f.y2+9,1]]);
+    if (sp) fillPoly(sp, '#2b241a', 0.10, null);
+  });
+
+  // 收集面片（背面剔除 + 距离排序）与角色立牌
+  const faces = [];
+  const pushFace = (pts, fill, alpha, stroke, n, bias) => {
+    let cx = 0, cy = 0, cz = 0;
+    for (const p of pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
+    cx /= pts.length; cy /= pts.length; cz /= pts.length;
+    if (n && (n[0] * (camX - cx) + n[1] * (camY - cy) + n[2] * (camZ - cz)) <= 0) return false;
+    let depth = Math.hypot(cx - camX, cy - camY);
+    if (bias) depth += bias;
+    faces.push({ depth, pts, fill, alpha: alpha == null ? 1 : alpha, stroke: stroke || null });
+    return true;
+  };
+  const addBox = (x1, y1, x2, y2, hPx, side, top, opts) => {
+    opts = opts || {};
+    const za = opts.z0 != null ? opts.z0 : 0;
+    const zb = opts.z1 != null ? opts.z1 : za + hPx;
+    if (zb <= za) return;
+    const bias = opts.bias || 0;
+    const defs = [
+      { pts:[[x1,y2,za],[x2,y2,za],[x2,y2,zb],[x1,y2,zb]], n:[0,1,0], c:side, k:1.0 },
+      { pts:[[x1,y1,za],[x2,y1,za],[x2,y1,zb],[x1,y1,zb]], n:[0,-1,0], c:side, k:0.92 },
+      { pts:[[x2,y1,za],[x2,y2,za],[x2,y2,zb],[x2,y1,zb]], n:[1,0,0], c:side, k:0.86 },
+      { pts:[[x1,y1,za],[x1,y2,za],[x1,y2,zb],[x1,y1,zb]], n:[-1,0,0], c:side, k:0.82 },
+      { pts:[[x1,y1,zb],[x2,y1,zb],[x2,y2,zb],[x1,y2,zb]], n:[0,0,1], c:top || side, k:1.06 },
+    ];
+    if (opts.bottom) defs.push({ pts:[[x1,y1,za],[x2,y1,za],[x2,y2,za],[x1,y2,za]], n:[0,0,-1], c:side, k:0.72 });
+    for (const fd of defs) {
+      const ok = pushFace(fd.pts, fpvShade(fd.c, fd.k), opts.alpha, opts.stroke, fd.n, bias);
+      if (ok && opts.trim && fd.n[2] === 0) {
+        const p0 = fd.pts[0], p1 = fd.pts[1], p2 = fd.pts[2], p3 = fd.pts[3];
+        const bh = Math.min(10, (zb - za) * 0.13);
+        pushFace([p0, p1, [p1[0], p1[1], za + bh], [p0[0], p0[1], za + bh]], '#8b755c', 0.82, null, fd.n, bias - 0.05);
+        const th = Math.min(5, (zb - za) * 0.07);
+        pushFace([[p0[0], p0[1], zb - th], [p1[0], p1[1], zb - th], p2, p3], '#fffdf7', 0.65, null, fd.n, bias - 0.05);
+      }
+    }
+  };
+  // 贴合盒体表面的装饰面片（bias 略靠近镜头，保证画在所属表面之后）
+  const topQuad = (x1, y1, x2, y2, z, fill, alpha, stroke, bias) => pushFace([[x1,y1,z],[x2,y1,z],[x2,y2,z],[x1,y2,z]], fill, alpha, stroke, [0,0,1], bias == null ? -0.25 : bias);
+  const southQuad = (x1, x2, y, z0, z1, fill, alpha, stroke, bias) => pushFace([[x1,y,z0],[x2,y,z0],[x2,y,z1],[x1,y,z1]], fill, alpha, stroke, [0,1,0], bias == null ? -0.25 : bias);
+  const eastQuad = (x, y1, y2, z0, z1, fill, alpha, stroke, bias) => pushFace([[x,y1,z0],[x,y2,z0],[x,y2,z1],[x,y1,z1]], fill, alpha, stroke, [1,0,0], bias == null ? -0.25 : bias);
+  const faceCircleY = (cx, y, cz, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]); }
+    return pushFace(pts, fill, alpha, stroke, [0,1,0], bias == null ? -0.3 : bias);
+  };
+  const faceCircleX = (x, cy, cz, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([x, cy + Math.cos(a) * r, cz + Math.sin(a) * r]); }
+    return pushFace(pts, fill, alpha, stroke, [1,0,0], bias == null ? -0.3 : bias);
+  };
+  const faceCircleTop = (cx, cy, z, r, fill, stroke, alpha, bias) => {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, z]); }
+    return pushFace(pts, fill, alpha, stroke, [0,0,1], bias == null ? -0.35 : bias);
+  };
+  // 墙体（solid 2.4m / frosted 2.2m / low 0.9m；门洞加门套/门头，开放通口不画实体）
+  const DOOR_H = 2.06 * FPV_M;
+  const DOOR_WOOD = '#b3946c', DOOR_WOOD_TOP = '#d9bd94';
+  WALLS.forEach(w => {
+    const horiz = Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1);
+    const t = w.kind === 'low' ? 7 : (w.kind === 'frosted' ? 5 : 10);
+    const xa = Math.min(w.x1, w.x2), xb = Math.max(w.x1, w.x2), ya = Math.min(w.y1, w.y2), yb = Math.max(w.y1, w.y2);
+    const rx1 = horiz ? xa : xa - t / 2, rx2 = horiz ? xb : xa + t / 2;
+    const ry1 = horiz ? ya - t / 2 : ya, ry2 = horiz ? ya + t / 2 : yb;
+    if (w.kind === 'open') return;
+    if (w.kind === 'door') {
+      const wallHm = w.hM != null ? Number(w.hM) : 2.4;
+      const wallTop = Math.max(DOOR_H + 8, wallHm * FPV_M);
+      const openH = Math.min(DOOR_H, wallTop - 8);
+      const jw = 5.2;
+      // 门头墙（门洞上方）
+      addBox(rx1, ry1, rx2, ry2, 0, WALL_STYLE[0], WALL_STYLE[2], { z0:openH, z1:wallTop, stroke:null, bottom:true });
+      // 两侧门套木柱
+      if (horiz) {
+        addBox(rx1 - 2, ry1 - 1.5, rx1 + jw, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+        addBox(rx2 - jw, ry1 - 1.5, rx2 + 2, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+      } else {
+        addBox(rx1 - 1.5, ry1 - 2, rx2 + 1.5, ry1 + jw, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+        addBox(rx1 - 1.5, ry2 - jw, rx2 + 1.5, ry2 + 2, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:0, z1:openH, stroke:'rgba(95,72,45,.35)', bias:-0.12 });
+      }
+      // 上部门套横梁
+      addBox(rx1 - 2, ry1 - 1.5, rx2 + 2, ry2 + 1.5, 0, DOOR_WOOD, DOOR_WOOD_TOP, { z0:openH, z1:openH + 6, stroke:'rgba(95,72,45,.35)', bias:-0.15 });
+      return;
+    }
+    const wm = w.hM != null ? Number(w.hM) : (w.kind === 'solid' ? 2.4 : w.kind === 'frosted' ? 2.2 : w.kind === 'low' ? 0.9 : 0);
+    if (wm <= 0) return;
+    const hpx = wm * FPV_M;
+    const frosted = w.kind === 'frosted';
+    const style = w.kind === 'low' ? LOW_STYLE : WALL_STYLE;
+    const side = frosted ? '#bfe1e9' : style[0];
+    const top = frosted ? '#d9eef3' : style[2];
+    const opts = frosted
+      ? { alpha:0.48, stroke:'rgba(111,158,171,.65)' }
+      : { alpha:1, stroke:null, trim:true };
+    const addWallSeg = (ax1, ay1, ax2, ay2) => {
+      addBox(ax1, ay1, ax2, ay2, hpx, side, top, opts);
+      if (frosted) {
+        // 磨砂玻璃上下金属框
+        addBox(ax1, ay1, ax2, ay2, 0, '#8d9da2', '#bccbd0', { z0:0, z1:6, stroke:null, bias:-0.15 });
+        addBox(ax1, ay1, ax2, ay2, 0, '#8d9da2', '#bccbd0', { z0:hpx - 6, z1:hpx, stroke:null, bias:-0.15 });
+      }
+    };
+    if (horiz) { for (let x = rx1; x < rx2 - 0.5; x += 78) addWallSeg(x, ry1, Math.min(rx2, x + 78), ry2); }
+    else { for (let y = ry1; y < ry2 - 0.5; y += 78) addWallSeg(rx1, y, rx2, Math.min(ry2, y + 78)); }
+  });
+  (mapBlocks || []).forEach(b => addBox(b.x1, b.y1, b.x2, b.y2, 2.4 * FPV_M, WALL_STYLE[0], WALL_STYLE[2], { stroke:'rgba(120,105,85,.28)', trim:true }));
+  // 家具：按类型画可辨识的分件造型 + 表面细节（真实高度；高出眼高的仍会挡视线）
+  const NAME_KIND = { '床':'bed', '沙发':'sofa', '茶几':'table', '餐桌':'table', '书桌':'desk', '电视柜':'shelf', '床头柜':'shelf', '料理台':'counter', '浴缸':'tub', '洗手台':'vanity', '洗衣机':'washer', '阳台椅':'chair', '吧台':'table' };
+  FURNITURE.forEach(f => {
+    const kind = f.kind || NAME_KIND[f.name] || 'default';
+    const style = (KIND_STYLE[kind] || KIND_STYLE.default);
+    const hm = f.hM != null ? Number(f.hM) : (f.occludes ? 2.0 : 1.0);
+    const H = hm * FPV_M;
+    const x1 = f.x1, y1 = f.y1, x2 = f.x2, y2 = f.y2;
+    const w = x2 - x1, d = y2 - y1, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+    let side = style[0], top = style[2];
+    if (f.name === '吧台') { side = '#d4cfc5'; top = '#f1eee8'; }
+
+    if (kind === 'bed') {
+      const baseH = H * 0.58;
+      addBox(x1, y1, x2, y2, 0, '#bba98f', '#cdbca3', { z0:0, z1:baseH, stroke:'rgba(95,78,58,.22)', bias:0.40 });
+      addBox(x1 + 4, y1 + 4, x2 - 4, y2 - 4, 0, '#e4d8c6', '#f4ecdf', { z0:baseH, z1:H, stroke:'rgba(120,105,85,.18)', bias:0.12 });
+      const dy1 = y1 + d * 0.38;
+      addBox(x1 + 5, dy1, x2 - 5, y2 - 4, 0, '#b77e5f', '#cf9978', { z0:H, z1:H + 5, stroke:'rgba(110,72,50,.20)', bias:-0.12 });
+      topQuad(x1 + 5, dy1, x2 - 5, dy1 + 11, H + 5.2, '#f0dfca', 0.95, null, -0.30);
+      addBox(x1 + 6, y2 - 34, x2 - 6, y2 - 8, 0, '#9c6a55', '#b47d66', { z0:H + 5, z1:H + 7, stroke:null, bias:-0.25 });
+      const pw = (w - 16) / 2;
+      for (let i = 0; i < 2; i++) {
+        const px = x1 + 5 + i * (pw + 6);
+        addBox(px, y1 + 8, px + pw, y1 + 30, 0, '#efe7d8', '#fffaf1', { z0:H, z1:H + 11, stroke:'rgba(120,105,85,.20)', bias:-0.10 });
+        topQuad(px + 2, y1 + 10, px + pw - 2, y1 + 16, H + 11.2, '#ffffff', 0.5, null, -0.32);
+      }
+      addBox(x1, y1 - 5, x2, y1 + 2, 0, '#9d7c59', '#b79570', { z0:0, z1:H + 32, stroke:'rgba(88,68,48,.28)', bias:0.55 });
+    } else if (kind === 'sofa') {
+      const seatH = H * 0.52, backTop = H + 20, armTop = H * 0.82, bs = Math.min(16, w * 0.24);
+      addBox(x1, y1, x2 - bs * 0.4, y2, 0, '#b9b2a6', '#c6bfb3', { z0:0, z1:seatH, stroke:'rgba(95,85,70,.22)', bias:0.32 });
+      addBox(x2 - bs, y1, x2, y2, 0, '#b2ab9f', '#d7d1c6', { z0:seatH - 2, z1:backTop, stroke:'rgba(95,85,70,.22)', bias:0.18 });
+      addBox(x1, y1, x2 - bs + 1, y1 + 9, 0, '#beb7ab', '#ded8cd', { z0:seatH - 2, z1:armTop, stroke:'rgba(95,85,70,.22)', bias:0.12 });
+      addBox(x1, y2 - 9, x2 - bs + 1, y2, 0, '#beb7ab', '#ded8cd', { z0:seatH - 2, z1:armTop, stroke:'rgba(95,85,70,.22)', bias:0.12 });
+      const sy1 = y1 + 10, sy2 = y2 - 10, midY = (sy1 + sy2) / 2;
+      topQuad(x1 + 2, sy1, x2 - bs + 1, midY - 1.5, seatH + 3, '#d9d3c8', 1, 'rgba(105,95,80,.24)', -0.26);
+      topQuad(x1 + 2, midY + 1.5, x2 - bs + 1, sy2, seatH + 3, '#d9d3c8', 1, 'rgba(105,95,80,.24)', -0.26);
+      // 靠背分块
+      pushFace([[x2 - bs, midY, seatH + 3], [x2 - bs, midY, backTop - 4], [x2 - bs, y1 + 8, backTop - 4], [x2 - bs, y1 + 8, seatH + 3]], '#d0cabf', 0.72, null, [-1,0,0], -0.22);
+      pushFace([[x2 - bs, y2 - 8, seatH + 3], [x2 - bs, y2 - 8, backTop - 4], [x2 - bs, midY, backTop - 4], [x2 - bs, midY, seatH + 3]], '#d0cabf', 0.72, null, [-1,0,0], -0.22);
+      // 抱枕
+      addBox(x1 + 8, y1 + 15, x1 + 26, y1 + 31, 0, '#c98f6d', '#dba885', { z0:seatH + 3, z1:seatH + 20, stroke:'rgba(120,80,55,.25)', bias:-0.08 });
+      if (d > 80) addBox(x1 + 8, y2 - 36, x1 + 28, y2 - 18, 0, '#8fa8a2', '#a9c0ba', { z0:seatH + 3, z1:seatH + 19, stroke:'rgba(70,95,90,.25)', bias:-0.08 });
+    } else if (kind === 'table') {
+      if (f.name === '吧台') {
+        const topH = Math.max(5, H * 0.08), baseH = H - topH;
+        addBox(x1 + 6, y1 + 3, x2 - 3, y2 - 2, 0, '#a98862', '#b99974', { z0:0, z1:baseH, stroke:'rgba(85,65,45,.24)', bias:0.28 });
+        addBox(x1, y1, x2, y2, 0, '#e3ded4', '#f8f5ef', { z0:baseH, z1:H, stroke:'rgba(110,100,85,.30)', bias:-0.06 });
+        for (let i = 1; i < 4; i++) {
+          const sx = x1 + w * i / 4;
+          southQuad(sx - 0.8, sx + 0.8, y2 - 1.6, 4, baseH - 6, 'rgba(80,62,42,.52)', 1, null, -0.30);
+        }
+        for (let i = 0; i < 3; i++) faceCircleTop(x1 + 28 + i * 38, y1 + 13, H + 0.6, 6.5, '#d5cfc3', 'rgba(150,140,125,.6)', 1, -0.40);
+        southQuad(x1 + 1, x2 - 1, y2 + 0.2, H - 4, H - 3, 'rgba(150,140,125,.5)', 1, null, -0.35);
+      } else {
+        const topH = Math.max(5, H * 0.10), legH = H - topH, lw = 7;
+        [[x1, y1], [x2 - lw, y1], [x1, y2 - lw], [x2 - lw, y2 - lw]].forEach(([lx, ly]) => {
+          addBox(lx, ly, lx + lw, ly + lw, 0, '#987754', '#ad8a63', { z0:0, z1:legH, stroke:'rgba(80,60,42,.28)', bias:0.42 });
+        });
+        addBox(x1, y1, x2, y2, 0, '#c3a277', '#e2caa4', { z0:legH, z1:H, stroke:'rgba(115,86,52,.34)', bias:-0.06 });
+        southQuad(x1 + 2, x2 - 2, y2 + 0.2, legH + 1, legH + 3, 'rgba(120,90,55,.32)', 1, null, -0.35);
+        if (f.name === '餐桌') {
+          faceCircleTop(cx, cy, H + 0.7, Math.min(16, w * 0.22), '#f5f0e5', 'rgba(160,145,120,.6)', 1, -0.40);
+          faceCircleTop(x1 + 16, cy, H + 0.7, 8, '#faf7f0', 'rgba(160,145,120,.6)', 1, -0.40);
+          faceCircleTop(x2 - 16, cy, H + 0.7, 8, '#faf7f0', 'rgba(160,145,120,.6)', 1, -0.40);
+        } else {
+          addBox(x1 + 14, y1 + 14, x1 + 40, y1 + 32, 0, '#7f9994', '#dfe8e4', { z0:H, z1:H + 4, stroke:'rgba(70,95,90,.25)', bias:-0.14 });
+          faceCircleTop(x2 - 14, y2 - 15, H + 0.7, 5, '#f1ece3', 'rgba(160,150,135,.6)', 1, -0.40);
+          faceCircleTop(x2 - 14, y2 - 15, H + 0.9, 2.8, '#7b4d34', null, 1, -0.45);
+        }
+      }
+    } else if (kind === 'desk') {
+      const topH = Math.max(5, H * 0.12), legH = H - topH, lw = 7;
+      addBox(x1 + 3, y1 + 4, x1 + 3 + lw, y2 - 4, 0, '#8f9094', '#b1b3b7', { z0:0, z1:legH, stroke:'rgba(50,55,60,.25)', bias:0.40 });
+      addBox(x2 - 3 - lw, y1 + 4, x2 - 3, y2 - 4, 0, '#8f9094', '#b1b3b7', { z0:0, z1:legH, stroke:'rgba(50,55,60,.25)', bias:0.40 });
+      addBox(x1, y1, x2, y2, 0, '#bd9d73', '#e0c69e', { z0:legH, z1:H, stroke:'rgba(110,82,50,.34)', bias:-0.06 });
+      // 键盘 / 鼠标垫 / 鼠标
+      topQuad(x1 + 12, y1 + 14, x1 + 54, y1 + 44, H + 0.5, '#2d3236', 1, 'rgba(20,24,27,.6)', -0.34);
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) topQuad(x1 + 15 + c * 6.2, y1 + 18 + r * 8, x1 + 19.5 + c * 6.2, y1 + 23.5 + r * 8, H + 0.8, 'rgba(190,196,201,.45)', 1, null, -0.38);
+      topQuad(x1 + 60, y1 + 22, x1 + 76, y1 + 42, H + 0.5, '#3d5a66', 1, 'rgba(25,40,50,.5)', -0.34);
+      faceCircleTop(x1 + 68, y1 + 32, H + 1.0, 4.5, '#cfd4d8', 'rgba(60,70,80,.5)', 1, -0.42);
+      // 桌面抽屉柜
+      addBox(x2 - 28, y1 + 8, x2 - 4, y2 - 8, 0, '#a68660', '#c2a37b', { z0:0, z1:legH, stroke:'rgba(85,65,45,.26)', bias:0.28 });
+    } else if (kind === 'chair') {
+      const seatZ = H * 0.48;
+      addBox(cx - 6, cy - 6, cx + 6, cy + 6, 0, '#585d63', '#6f757c', { z0:0, z1:seatZ - 4, stroke:'rgba(30,35,40,.3)', bias:0.30 });
+      addBox(x1 + 8, y1 + 5, x2 - 2, y2 - 5, 0, '#787d85', '#969ca5', { z0:seatZ - 4, z1:seatZ, stroke:'rgba(35,40,45,.3)', bias:0.12 });
+      addBox(x1 + 2, y1 + 5, x1 + 9, y2 - 5, 0, '#777c84', '#9aa0a8', { z0:seatZ - 2, z1:H + 18, stroke:'rgba(35,40,45,.3)', bias:0.22 });
+      addBox(x1 + 10, y1 + 4, x1 + 15, y2 - 4, 0, '#646a71', '#858b93', { z0:seatZ + 12, z1:seatZ + 18, stroke:'rgba(35,40,45,.3)', bias:0.05 });
+      addBox(x1 + 14, cy - 3, x2 - 10, cy + 3, 0, '#4f545a', '#676d74', { z0:0, z1:5, stroke:'rgba(30,35,40,.3)', bias:0.40 });
+    } else if (kind === 'fridge') {
+      addBox(x1, y1, x2, y2, 0, '#b6bdc2', '#e4e8eb', { z0:0, z1:H, stroke:'rgba(95,102,108,.35)', bias:0.15 });
+      const seam = H * 0.62;
+      southQuad(x1 + 2, x2 - 2, y2 + 0.4, seam - 1.3, seam + 1.3, '#778085', 0.95, null, -0.30);
+      eastQuad(x2 + 0.4, y1 + 2, y2 - 2, seam - 1.3, seam + 1.3, '#6b7479', 0.95, null, -0.30);
+      const hSouth = southQuad(x2 - 15, x2 - 11, y2 + 0.5, seam + 5, seam + 28, '#5f686d', 1, null, -0.35);
+      if (hSouth) {
+        southQuad(x2 - 15, x2 - 11, y2 + 0.5, seam - 28, seam - 5, '#5f686d', 1, null, -0.35);
+      } else {
+        eastQuad(x2 + 0.5, y1 + 10, y1 + 14, seam + 5, seam + 28, '#565f64', 1, null, -0.35);
+        eastQuad(x2 + 0.5, y1 + 10, y1 + 14, seam - 28, seam - 5, '#565f64', 1, null, -0.35);
+      }
+      southQuad(x1 + 14, x1 + 23, y2 + 0.5, H * 0.46, H * 0.46 + 9, '#d59a7f', 0.95, null, -0.35);
+      southQuad(x1 + 28, x1 + 36, y2 + 0.5, H * 0.52, H * 0.52 + 8, '#8fae9d', 0.95, null, -0.35);
+    } else if (kind === 'wardrobe') {
+      addBox(x1, y1, x2, y2, 0, '#b08e67', '#d1b287', { z0:0, z1:H, stroke:'rgba(85,62,38,.35)', bias:0.15 });
+      for (let i = 1; i <= 2; i++) {
+        const sx = x1 + w * i / 3;
+        southQuad(sx - 0.9, sx + 0.9, y2 + 0.4, 3, H - 4, 'rgba(70,50,30,.55)', 1, null, -0.30);
+        southQuad(sx - 6.5, sx - 3.5, y2 + 0.5, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+        const sy = y1 + d * i / 3;
+        eastQuad(x2 + 0.4, sy - 0.9, sy + 0.9, 3, H - 4, 'rgba(70,50,30,.42)', 1, null, -0.30);
+        eastQuad(x2 + 0.5, sy - 10, sy - 7, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+        eastQuad(x2 + 0.5, sy + 7, sy + 10, H * 0.46, H * 0.46 + 14, '#6e5539', 1, null, -0.36);
+      }
+      southQuad(x1 + 3, x2 - 3, y2 + 0.4, H - 9, H - 4, 'rgba(255,248,235,.3)', 1, null, -0.35);
+    } else if (kind === 'shelf') {
+      addBox(x1, y1, x2, y2, 0, '#c1a37c', '#e0c8a4', { z0:0, z1:H, stroke:'rgba(88,66,42,.30)', bias:0.18 });
+      const rows = H >= 96 ? 4 : 3;
+      for (let i = 1; i <= rows; i++) {
+        const zz = 4 + (H - 8) * i / (rows + 1);
+        southQuad(x1 + 3, x2 - 3, y2 + 0.4, zz - 1, zz + 1, 'rgba(80,58,36,.42)', 1, null, -0.30);
+        eastQuad(x2 + 0.4, y1 + 3, y2 - 3, zz - 1, zz + 1, 'rgba(80,58,36,.34)', 1, null, -0.30);
+      }
+      const pw = Math.max(10, w * 0.22), pd = Math.max(8, d * 0.38);
+      [[x1 + 5, y1 + 4, '#b98963'], [x1 + 5 + pw + 5, y1 + 4, '#d8c9ae'], [x1 + 5 + (pw + 5) * 2, y1 + 4, '#8d9b95']].forEach(([bx, by, col]) => {
+        if (bx + pw > x2 - 3) return;
+        addBox(bx, by, bx + pw, by + pd, 0, col, fpvShade(col, 1.18), { z0:H, z1:H + 9, stroke:'rgba(70,55,40,.3)', bias:-0.10 });
+      });
+    } else if (kind === 'counter') {
+      const topH = Math.max(5, H * 0.09), baseH = H - topH;
+      addBox(x1, y1, x2, y2, 0, '#d6d3cb', '#eceae4', { z0:0, z1:baseH, stroke:'rgba(100,95,85,.25)', bias:0.30 });
+      addBox(x1 - 1, y1 - 1, x2 + 1, y2 + 1, 0, '#ece8de', '#fbf9f4', { z0:baseH, z1:H, stroke:'rgba(105,98,88,.30)', bias:-0.05 });
+      for (let i = 1; i < 5; i++) {
+        const sx = x1 + w * i / 5;
+        southQuad(sx - 0.7, sx + 0.7, y2 + 0.4, 3, baseH - 3, 'rgba(92,86,78,.48)', 1, null, -0.30);
+      }
+      // 台面：水槽（左）+ 灶台（右）
+      const sinkX1 = x1 + 10, sinkX2 = Math.min(x1 + 46, x1 + w * 0.28);
+      topQuad(sinkX1, y1 + 8, sinkX2, y2 - 8, H + 0.4, '#b4c5ca', 1, 'rgba(115,135,140,.65)', -0.30);
+      topQuad(sinkX1 + 4, y1 + 12, sinkX2 - 4, y2 - 12, H + 0.7, '#d6e7eb', 1, 'rgba(135,160,165,.55)', -0.38);
+      addBox(sinkX1 + 4, y1 + 6, sinkX1 + 8, y1 + 10, 0, '#879499', '#aab6ba', { z0:H, z1:H + 15, stroke:'rgba(70,80,85,.3)', bias:-0.22 });
+      addBox(sinkX1 + 4, y1 + 7, sinkX1 + 24, y1 + 10, 0, '#879499', '#aab6ba', { z0:H + 12, z1:H + 15, stroke:'rgba(70,80,85,.3)', bias:-0.26 });
+      const stX1 = Math.max(sinkX2 + 8, x2 - 52), stX2 = x2 - 10;
+      if (stX2 > stX1 + 12) {
+        topQuad(stX1, y1 + 8, stX2, y2 - 8, H + 0.4, '#3f4549', 1, 'rgba(25,28,31,.7)', -0.30);
+        [[stX1 + 10, y1 + 16], [stX2 - 10, y1 + 16], [stX1 + 10, y2 - 16], [stX2 - 10, y2 - 16]].forEach(([bx, by]) => {
+          faceCircleTop(bx, by, H + 0.9, 5.2, '#5f676c', 'rgba(20,22,24,.7)', 1, -0.40);
+          faceCircleTop(bx, by, H + 1.1, 2.4, '#2c3033', null, 1, -0.45);
+        });
+        addBox(stX1 + 3, (y1 + y2) / 2 - 7, stX1 + 17, (y1 + y2) / 2 + 7, 0, '#8a6f5a', '#a4866d', { z0:H + 1, z1:H + 12, stroke:'rgba(60,45,35,.35)', bias:-0.16 });
+      }
+      for (let i = 0; i < 5; i++) {
+        const hx = x1 + w * (i + 0.5) / 5;
+        southQuad(hx - 5, hx + 5, y2 + 0.5, baseH - 17, baseH - 14, '#858179', 1, null, -0.35);
+      }
+    } else if (kind === 'screen') {
+      const deskTop = 0.70 * FPV_M;
+      const panelBottom = Math.max(deskTop + 8, H * 0.58), panelTop = H;
+      addBox(cx - 4, cy - 12, cx + 10, cy + 12, 0, '#3a4046', '#4d555c', { z0:deskTop, z1:panelBottom, stroke:'rgba(20,24,28,.35)', bias:0.20 });
+      addBox(x1 - 4, cy - 4, x1 + 6, cy + 4, 0, '#424950', '#565e66', { z0:panelBottom - 6, z1:panelBottom + 10, stroke:'rgba(20,24,28,.35)', bias:0.05 });
+      addBox(x1, y1, x2, y2, 0, '#2d3338', '#464e56', { z0:panelBottom, z1:panelTop, stroke:'rgba(22,26,30,.5)', bias:0.0 });
+      // 发光屏幕面（朝房间内侧 -x）
+      pushFace([[x1 - 0.6, y1 + 5, panelBottom + 5], [x1 - 0.6, y2 - 5, panelBottom + 5], [x1 - 0.6, y2 - 5, panelTop - 5], [x1 - 0.6, y1 + 5, panelTop - 5]], '#9ccbd8', 0.95, 'rgba(55,80,92,.65)', [-1,0,0], -0.32);
+      pushFace([[x1 - 0.8, y1 + 9, panelBottom + 9], [x1 - 0.8, y2 - 9, panelBottom + 9], [x1 - 0.8, y2 - 9, panelBottom + 22], [x1 - 0.8, y1 + 9, panelBottom + 22]], 'rgba(230,247,251,.55)', 1, null, [-1,0,0], -0.38);
+    } else if (kind === 'toilet') {
+      addBox(x1 + 4, y1 + 2, x2 - 4, y1 + 18, 0, '#e2e8e7', '#f7faf9', { z0:0, z1:H + 8, stroke:'rgba(120,130,130,.28)', bias:0.25 });
+      addBox(x1 + 6, y1 + 18, x2 - 6, y2 - 4, 0, '#dbe2e1', '#eef4f3', { z0:0, z1:H * 0.60, stroke:'rgba(120,130,130,.25)', bias:0.15 });
+      addBox(x1 + 5, y1 + 20, x2 - 5, y2 - 2, 0, '#e9efee', '#ffffff', { z0:H * 0.60, z1:H, stroke:'rgba(125,136,136,.28)', bias:-0.03 });
+      topQuad(x1 + 13, y1 + 27, x2 - 13, y2 - 10, H + 0.5, '#e1ebeb', 1, 'rgba(155,170,170,.6)', -0.30);
+      faceCircleTop(cx, y1 + 10, H + 8.5, 3.2, '#c8d3d3', 'rgba(140,150,150,.5)', 1, -0.40);
+    } else if (kind === 'tub') {
+      addBox(x1, y1, x2, y2, 0, '#d6e4e8', '#f3fafb', { z0:0, z1:H, stroke:'rgba(120,145,150,.35)', bias:0.12 });
+      topQuad(x1 + 6, y1 + 6, x2 - 6, y2 - 6, H + 0.6, '#f8fcfc', 1, 'rgba(140,170,178,.45)', -0.22);
+      topQuad(x1 + 12, y1 + 12, x2 - 12, y2 - 12, H + 0.9, '#b7d9e3', 0.95, 'rgba(115,150,160,.6)', -0.32);
+      for (let i = 0; i < 3; i++) {
+        const yy = y1 + 28 + i * Math.max(14, (d - 56) / 3);
+        topQuad(x1 + 20, yy, x2 - 20, yy + 3.5, H + 1.1, 'rgba(255,255,255,.34)', 1, null, -0.38);
+      }
+      faceCircleTop(x1 + 26, y1 + 26, H + 1.2, 4, '#8aa7af', 'rgba(70,95,102,.6)', 1, -0.42);
+      const fy = y2 - 14;
+      addBox(x2 - 12, fy - 3, x2 - 8, fy + 3, 0, '#88969b', '#aab6bb', { z0:H, z1:H + 22, stroke:'rgba(65,75,80,.35)', bias:-0.20 });
+      addBox(x2 - 22, fy - 2, x2 - 8, fy + 2, 0, '#88969b', '#aab6bb', { z0:H + 18, z1:H + 22, stroke:'rgba(65,75,80,.35)', bias:-0.25 });
+    } else if (kind === 'vanity') {
+      const topH = Math.max(5, H * 0.10), baseH = H - topH;
+      addBox(x1, y1, x2, y2, 0, '#d1d8d8', '#e8eded', { z0:0, z1:baseH, stroke:'rgba(105,115,115,.25)', bias:0.28 });
+      addBox(x1 - 1, y1 - 1, x2 + 1, y2 + 1, 0, '#e8edec', '#fafcfc', { z0:baseH, z1:H, stroke:'rgba(105,115,115,.30)', bias:-0.05 });
+      topQuad(cx - 17, y1 + 10, cx + 17, y1 + 42, H + 0.5, '#bfd3d8', 1, 'rgba(125,150,156,.6)', -0.30);
+      topQuad(cx - 13, y1 + 14, cx + 13, y1 + 38, H + 0.8, '#e3f0f3', 1, 'rgba(150,170,175,.55)', -0.38);
+      addBox(cx - 2, y1 + 5, cx + 2, y1 + 9, 0, '#859399', '#a8b4b9', { z0:H, z1:H + 14, stroke:'rgba(65,75,80,.3)', bias:-0.22 });
+      addBox(cx - 2, y1 + 6, cx + 12, y1 + 9, 0, '#859399', '#a8b4b9', { z0:H + 11, z1:H + 14, stroke:'rgba(65,75,80,.3)', bias:-0.26 });
+      addBox(x2 - 18, y1 + 10, x2 - 11, y1 + 17, 0, '#c99b94', '#dbb0aa', { z0:H, z1:H + 13, stroke:'rgba(110,70,65,.3)', bias:-0.10 });
+      addBox(x2 - 29, y1 + 12, x2 - 23, y1 + 18, 0, '#9db59d', '#b5cbb5', { z0:H, z1:H + 10, stroke:'rgba(65,95,70,.3)', bias:-0.10 });
+      southQuad(cx - 0.8, cx + 0.8, y2 + 0.4, 3, baseH - 3, 'rgba(95,105,105,.42)', 1, null, -0.30);
+    } else if (kind === 'washer') {
+      addBox(x1, y1, x2, y2, 0, '#d4dcdc', '#eef3f3', { z0:0, z1:H, stroke:'rgba(105,118,118,.30)', bias:0.15 });
+      const dz = H * 0.50, dr = Math.min(w, H) * 0.27;
+      const drewFront = faceCircleY(cx, y2 + 0.4, dz, dr, '#6e8086', 'rgba(45,58,63,.7)', 1, -0.30);
+      if (drewFront) {
+        faceCircleY(cx, y2 + 0.6, dz, dr * 0.72, '#a9c9d1', 'rgba(70,95,103,.55)', 0.95, -0.36);
+        faceCircleY(cx - dr * 0.25, y2 + 0.7, dz + dr * 0.25, dr * 0.22, 'rgba(235,250,253,.55)', null, 1, -0.42);
+        southQuad(x1 + 5, x2 - 5, y2 + 0.5, H - 15, H - 7, '#bfc8c8', 0.95, 'rgba(95,105,105,.4)', -0.32);
+        faceCircleY(x2 - 12, y2 + 0.7, H - 11, 3.2, '#7f8e93', 'rgba(50,60,65,.6)', 1, -0.42);
+      } else {
+        faceCircleX(x2 + 0.4, cy, dz, dr, '#6e8086', 'rgba(45,58,63,.7)', 1, -0.30);
+        faceCircleX(x2 + 0.6, cy, dz, dr * 0.72, '#a9c9d1', 'rgba(70,95,103,.55)', 0.95, -0.36);
+        eastQuad(x2 + 0.5, y1 + 5, y2 - 5, H - 15, H - 7, '#bfc8c8', 0.95, 'rgba(95,105,105,.4)', -0.32);
+      }
+    } else {
+      addBox(x1, y1, x2, y2, H, side, top, { stroke:'rgba(110,95,75,.30)' });
+    }
+  });
+
+  // 角色立牌
+  const sprAssign = SPR_IDS.length ? resolveSprites(state.actors) : {};
+  const drawActor = (b) => {
+    const fc = toCam([b.x, b.y, 0]);
+    if (fc.fwd <= FPV_NEAR) return;
+    const tc = toCam([b.x, b.y, 1.62 * FPV_M]);
+    const sx = W / 2 + focal * (fc.right / fc.fwd);
+    const yFoot = H / 2 - focal * (fc.up / fc.fwd);
+    const yTop = H / 2 - focal * (tc.up / tc.fwd);
+    const hpx = Math.max(10, yFoot - yTop), wpx = hpx * (SPR_CANVAS.width / SPR_CANVAS.height);
+    if (sx + wpx / 2 < 0 || sx - wpx / 2 > W) return;
+    ctx.save();
+    ctx.globalAlpha = 0.22; ctx.fillStyle = '#2b241a';
+    ctx.beginPath(); ctx.ellipse(sx, yFoot, wpx * 0.42, Math.max(2, hpx * 0.06), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    const sprId = sprAssign[b.id];
+    if (sprId) {
+      const dirToCam = Math.atan2(camY - b.y, camX - b.x) * 180 / Math.PI;
+      const rel = (((Number(b.facing) || 0) - dirToCam) % 360 + 360) % 360;
+      const dir = (rel < 45 || rel >= 315) ? 'front' : rel < 135 ? 'right' : rel < 225 ? 'back' : 'left';
+      const im = fpvImage(sprId, dir);
+      if (im) ctx.drawImage(im, sx - wpx / 2, yTop, wpx, hpx);
+      else {
+        ctx.fillStyle = '#b98d6a';
+        ctx.beginPath(); ctx.ellipse(sx, yTop + hpx * 0.14, wpx * 0.16, hpx * 0.08, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(sx - wpx * 0.15, yTop + hpx * 0.22, wpx * 0.3, hpx * 0.72);
+      }
+    } else {
+      ctx.fillStyle = '#b5653a';
+      ctx.beginPath(); ctx.arc(sx, yTop + hpx * 0.3, Math.max(4, wpx * 0.25), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = '600 12px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,253,249,.92)';
+    ctx.strokeText(b.name, sx, yTop - 5);
+    ctx.fillStyle = '#2b2823'; ctx.fillText(b.name, sx, yTop - 5);
+  };
+
+  const items = faces.slice();
+  for (const b of state.actors) {
+    if (b.id === a.id) continue;
+    const dx = b.x - camX, dy = b.y - camY;
+    if (dx * cosH + dy * sinH <= FPV_NEAR) continue;
+    items.push({ type:'actor', actor:b, depth:Math.hypot(dx, dy) });
+  }
+  items.sort((p, q) => q.depth - p.depth);
+  for (const it of items) {
+    if (it.type === 'actor') { drawActor(it.actor); continue; }
+    const sp = projPoly(it.pts);
+    if (sp) fillPoly(sp, it.fill, it.alpha, it.stroke);
+  }
+
+  // 轻微暗角，增加空间纵深
+  const vg = ctx.createRadialGradient(W * 0.5, H * 0.46, H * 0.22, W * 0.5, H * 0.5, W * 0.75);
+  vg.addColorStop(0, 'rgba(32,26,20,0)');
+  vg.addColorStop(1, 'rgba(32,26,20,.22)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+
+  // HUD：准星 + 参数
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,253,249,.65)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(W / 2 - 6, H / 2); ctx.lineTo(W / 2 + 6, H / 2); ctx.moveTo(W / 2, H / 2 - 6); ctx.lineTo(W / 2, H / 2 + 6); ctx.stroke();
+  ctx.fillStyle = 'rgba(43,40,35,.62)';
+  ctx.fillRect(6, H - 22, 252, 17);
+  ctx.fillStyle = 'rgba(255,253,249,.92)';
+  ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('眼高 ' + eyeH.toFixed(2) + 'm · FOV ' + Math.round(fov * 180 / Math.PI) + '° · ' + (FURNITURE.length ? '材质细节 · 真实高度' : ''), 11, H - 10);
+  ctx.restore();
+}
+/* ---------------- 感知预览（本地与注入同源） ---------------- */
+function snapshotText() {
+  const me = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const lines = [
+    `[本房间世界观 / 剧本设定]\n${lore || '（未填写）'}`,
+    `[空间事实 · 时钟 ${state.clock || '--:--'}]`,
+    `在场角色：${state.actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
+    `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声；开放式通口/吧台矮墙通视通声；冰箱、衣柜、鞋柜等高大物品会挡住视线，矮家具不挡。`,
+  ];
+  lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
+  if (me) {
+    const ev = currentSpeech();
+    const v = P && P.visualFor ? P.visualFor(me, state.actors, cfg) : null;
+    const sight = v ? v.sight : state.actors.filter(b => b.id !== me.id).map(b => ({ name:b.name, room:b.room, level:sightLevel(me,b) }));
+    const s = sight.filter(x=>x.level==='clear').map(x=>`清晰看见<${x.name}>(${x.room}${x.anchor?'·'+x.anchor+'旁':''}${x.via==='door'?'·门洞':''})`)
+      .concat(sight.filter(x=>x.level==='silhouette').map(x=>`透过磨砂玻璃看见<${x.name}>的轮廓(${x.room})`));
+    const blind = sight.filter(x=>x.level==='none').map(x=>x.name);
+    const furn = v ? (v.furniture || []).slice(0,4) : [];
+    let furnLine = furn.join('；');
+    if (sight.some(x=>x.level==='silhouette') && !furn.some(x=>x.includes('经门洞'))) furnLine = furnLine ? furnLine+'；隔磨砂玻璃仅见人影与光亮，无法辨认陈设' : '隔磨砂玻璃仅见人影与光亮，无法辨认陈设';
+    const src = state.actors.find(a => a.name === ev.speaker);
+    let hearLine = '无', heardLine = '';
+    if (src && src.name !== me.name) {
+      const d = P ? P.hearDetail(src, me, ev, cfg) : { level:hearLevel(src,me,ev), keep:1 };
+      if (d.level !== 'none') {
+        const q = d.level === 'clear' ? '完整' : d.level === 'muffled' ? '发闷漏字' : '只剩零星残字';
+        const heard = P ? P.fragmentText(ev.text, d.keep, src.name+'->'+me.name) : ev.cleanText;
+        hearLine = d.level === 'clear' ? `听清<${src.name}>` : `隐约听见<${src.name}>(${q})`;
+        heardLine = `你听见<${src.name}>的话（${q}）：「${heard}」`;
+        if (ev.rulesApplied && ev.rulesApplied.length) heardLine += `\n这句话的发声方式：${ev.rulesApplied.join(' + ')}${ev.targetNames.length ? '；定向对象：'+ev.targetNames.join('、') : ''}`;
+      }
+    }
+    const ownRoom = (P && P.roomAt ? P.roomAt(me.x, me.y, ROOM_RECTS) : '') || me.room;
+    const ownAnchor = (P && P.nearestFurniture) ? P.nearestFurniture(me, cfg) : null;
+    lines.push(`[你 = <${me.name}> 此刻的视野 · 只属于你 · 本轮最后追加]`);
+    lines.push(`你所在：${ownRoom}${ownAnchor ? '·' + ownAnchor + '旁' : ''}`);
+    lines.push(`视线：${s.length ? s.join('、') : '无清晰目标'}${blind.length ? '；看不到['+blind.join('、')+']' : ''}`);
+    if (furnLine) lines.push(`可见陈设：${furnLine}`);
+    lines.push(`听觉：${hearLine}`);
+    if (heardLine) lines.push(heardLine);
+  }
+  return lines.join('\n');
+}
+
+function localOverview() {
+  if (!P) return [];
+  const ev = currentSpeech();
+  const src = state.actors.find(a => a.name === ev.speaker);
+  return state.actors.map(a => {
+    const v = P && P.visualFor ? P.visualFor(a, state.actors, cfg) : { sight: P.perceptionFor(a, state.actors, ev, cfg).sight };
+    const s = v.sight.map(x => x.level==='clear' ? `看见<${x.name}>(${x.room}${x.anchor?'·'+x.anchor+'旁':''}${x.via==='door'?'·门洞':''})` : x.level==='silhouette' ? `轮廓<${x.name}>(${x.room})` : null).filter(Boolean).join('、') || '无';
+    let h = '无';
+    if (src && src.name !== a.name) {
+      const d = P.hearDetail(src, a, ev, cfg);
+      if (d.level !== 'none') {
+        const heard = P.fragmentText(ev.text, d.keep, src.name+'->'+a.name);
+        h = d.level==='clear' ? `听清<${src.name}>：「${heard}」` : d.level==='muffled' ? `闷声漏字<${src.name}>「${heard}」` : `残字<${src.name}>「${heard}」`;
+      }
+    }
+    return `<${a.name}> 视线：${s} ｜ 听觉：${h}`;
+  });
+}
+function renderOverview() {
+  const list = overview.length ? overview : localOverview();
+  $('overview-list').innerHTML = list.map(l => '<span>' + esc(l) + '</span>').join('') || '<span>（暂无角色）</span>';
+}
+
+function renderControls() {
+  const opts = state.actors.map(a => '<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join('');
+  $('viewer').innerHTML = opts; if (viewerId) $('viewer').value = viewerId;
+  $('speaker').innerHTML = opts; if (speakerId) $('speaker').value = speakerId;
+  const mine = Object.values(roomGroups);
+  const inGroupCount = cards.filter(c => c.inGroup).length + (cards.some(c => c.isUser) ? 1 : 0);
+  const gopts = '<option value="">（单聊 · 未绑定房间）</option>' + groups.map(g =>
+    '<option value="'+esc(g.id)+'">'+esc(g.name)+(mine.includes(g.id)?' ·房间':'')+'（'+((g.id === activeGroupId && inGroupCount) || (g.members.length + 1) || 0)+'人）</option>').join('');
+  $('group-pick').innerHTML = gopts; $('group-pick').value = activeGroupId;
+  const used = new Set(state.actors.map(a => a.name));
+  const pickable = activeGroupId ? cards.filter(c => c.isUser || c.inGroup) : cards;
+  $('card-pick').innerHTML = pickable.length
+    ? pickable.map(c => '<option value="'+cards.indexOf(c)+'">'+esc(c.name)+(c.isUser?'（我）':used.has(c.name)?'（已在房间）':'')+'</option>').join('')
+    : '<option value="">（未检测到角色卡）</option>';
+  $('chat-as').innerHTML = roster.concat(state.actors.map(a=>a.name).filter(n=>!roster.includes(n)))
+    .map(n => '<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
+  $('btn-sync-group').disabled = !activeGroupId;
+  $('btn-room-del').disabled = !activeGroupId;
+  renderWalkTip();
+}
+function renderSenseMini() {
+  const v = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const ev = currentSpeech();
+  if (!v) { $('sense-mini').textContent = '暂无角色'; return; }
+  const vw = P && P.visualFor ? P.visualFor(v, state.actors, cfg) : null;
+  const pc = P && P.perceptionFor ? P.perceptionFor(v, state.actors, ev, cfg) : null;
+  const s = vw ? vw.sight.map(x => x.level==='clear' ? '看见 '+x.name+(x.via==='door'?'（门洞）':'') : x.level==='silhouette' ? '轮廓 '+x.name : null).filter(Boolean).join(' · ')
+    : (pc ? pc.sight.map(x => x.level==='clear' ? '看见 '+x.name : x.level==='silhouette' ? '轮廓 '+x.name : null).filter(Boolean).join(' · ')
+      : state.actors.filter(b=>b.id!==v.id).map(b => sightLevel(v,b) === 'clear' ? '看见 '+b.name : sightLevel(v,b) === 'silhouette' ? '轮廓 '+b.name : null).filter(Boolean).join(' · '));
+  const h = pc ? (pc.hear || []).map(x => x.level==='clear' ? '听清 '+x.name : x.level==='muffled' ? '闷声漏字 '+x.name : x.level==='fragment' ? '残字 '+x.name : null).filter(Boolean).join(' · ')
+    : state.actors.filter(b=>b.id!==v.id).map(b => { const l = hearLevel(b,v,ev); return l==='clear'?'听清 '+b.name:l==='muffled'?'闷声漏字 '+b.name:null; }).filter(Boolean).join(' · ');
+  const src = state.actors.find(a => a.name === ev.speaker);
+  const d = P && src && src.name !== v.name ? P.hearDetail(src, v, ev, cfg) : null;
+  const own = d && d.level !== 'none' ? { level:d.level, heard:P.fragmentText(ev.text, d.keep, src.name+'->'+v.name) } : null;
+  $('sense-mini').innerHTML = '<b>独占视角：'+esc(v.name)+'</b><br>视线：'+esc(s||'无')+'<br>听觉：'+esc(h||'无')
+    + (own && own.level !== 'clear' ? '<br>听到的残句：'+esc(own.heard) : '');
+}
+function renderChat() {
+  const log = $('chat-log'); log.innerHTML = '';
+  messages.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'msg' + (m.is_user || m.name === (roster[0]||'我') ? ' me' : '');
+    div.innerHTML = '<span class="who"></span><span class="txt"></span>';
+    div.querySelector('.who').textContent = m.name || '?';
+    div.querySelector('.txt').textContent = m.mes || '';
+    log.appendChild(div);
+  });
+  log.scrollTop = log.scrollHeight;
+}
+function renderRuleRows() {
+  $('rule-rows').innerHTML = rules.map((r, i) =>
+    '<tr data-i="'+i+'">' +
+    '<td><input type="checkbox" data-k="enabled" '+(r.enabled!==false?'checked':'')+'></td>' +
+    '<td><input type="text" data-k="word" value="'+esc(r.word||'')+'"></td>' +
+    '<td><input type="number" data-k="volume" value="'+(r.volume??60)+'"></td>' +
+    '<td><input type="number" data-k="radius" value="'+(r.radius??340)+'"></td>' +
+    '<td><input type="number" data-k="solid" value="'+(r.solid??42)+'"></td>' +
+    '<td><input type="number" data-k="frosted" value="'+(r.frosted??22)+'"></td>' +
+    '<td><input type="number" data-k="door" value="'+(r.door??4)+'"></td>' +
+    '<td><input type="checkbox" data-k="targetOnly" '+(r.targetOnly?'checked':'')+'></td>' +
+    '<td><input type="text" data-k="note" value="'+esc(r.note||'')+'" style="min-width:150px"></td>' +
+    '</tr>').join('');
+  for (const k of Object.keys(cfg)) {
+    const inp = $('cfg-' + k); if (inp) inp.value = cfg[k];
+  }
+}
+function renderSpritePick(cur) {
+  const sel = $('sprite-pick');
+  if (!sel) return;
+  const models = vrmCatalog.length ? vrmCatalog : [{ id: 'houjou_map.vrm', name: '北条ロイ（男 · 精简版）' }, { id: 'yinyuan_full.vrm', name: '音缘（女）' }];
+  sel.disabled = !cur;
+  sel.innerHTML = models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name || m.label || m.id) + '</option>').join('');
+  let val = cur && cur.vrm ? String(cur.vrm) : '';
+  if (!models.some(m => m.id === val)) {
+    val = window.__vrmStage && window.__vrmStage.resolveModelFor
+      ? window.__vrmStage.resolveModelFor(cur, state)
+      : (models[0] ? models[0].id : '');
+  }
+  if (models.some(m => m.id === val)) sel.value = val;
+}
+function render(full) {
+  $('clock').value = state.clock || '';
+  if (full) renderControls();
+  if (window.__vrmOwnsView) { try { assignDefaultVrms(); } catch (e) {} }
+  if (!window.__vrmOwnsView && !mapView3d) { drawOverlay(); drawActors(); drawFirstPerson(); }
+  schedule3dSync();
+  renderSenseMini();
+  const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
+  if (cur) selectedId = cur.id;
+  $('sel-name').textContent = cur ? cur.name : '（无）';
+  $('btn-del').disabled = !cur;
+  renderSpritePick(cur);
+  if (window.__vrmOwnsView && window.__vrmStage && window.__vrmStage.refreshModel) {
+    try { window.__vrmStage.refreshModel(); } catch (e) {}
+  }
+  $('snapshot').value = snapshotText();
+  renderOverview();
+  const ev = currentSpeech();
+  $('speech-preview').textContent = '声源规则：' + (ev.label || (ev.rulesApplied.length ? ev.rulesApplied.join(' + ') : '正常'))
+    + ' · 音量 ' + ev.volume + ' · 半径 ' + ev.radius + 'px'
+    + (ev.targetNames.length ? ' · 定向[' + ev.targetNames.join('、') + ']' : '');
+}
+function commit(toParent) {
+  if (!state.actors.length) {
+    const sp0 = (P && P.suggestSpot) ? P.suggestSpot(mapId, '客厅', 0) : { room:'客厅', x:240, y:180 };
+    state.actors.push({ id:'a1', name:(roster[0]||'我'), cardId:'', avatar:'', room:sp0.room, x:sp0.x, y:sp0.y, facing:0 });
+  }
+  if (!selectedId || !state.actors.some(a=>a.id===selectedId)) selectedId = state.actors[0].id;
+  if (!viewerId || !state.actors.some(a=>a.id===viewerId)) viewerId = selectedId;
+  if (!speakerId || !state.actors.some(a=>a.id===speakerId)) speakerId = selectedId;
+  try { if (!parentTarget()) localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e) {}
+  render(false);
+  if (toParent !== false) send('state', { viewerName: (state.actors.find(a=>a.id===viewerId)||{}).name });
+}
+function selectActor(id) {
+  selectedId = id; viewerId = id; speakerId = id;
+  render(false);
+}
+
+function svgPoint(e) {
+  const svg = $('map'), pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  // 屏幕点 → 等距地平面反投影（z=0）
+  const w = unIso(p.x, p.y);
+  const bb = mapBounds || [30, 30, 970, 590];
+  return { x:Math.round(Math.max(bb[0]+6,Math.min(bb[2]-6,w.x))), y:Math.round(Math.max(bb[1]+6,Math.min(bb[3]-6,w.y))) };
+}
+function startDrag(e, id) {
+  const a = state.actors.find(x => x.id === id); if (!a) return;
+  const move = (ev) => {
+    const p = svgPoint(ev), dx = p.x-a.x, dy = p.y-a.y;
+    if (Math.hypot(dx,dy) > 3) a.facing = Math.round(((Math.atan2(dy,dx)*180/Math.PI)+360)%360);
+    a.x = p.x; a.y = p.y; a.room = roomAt(p.x, p.y);
+    commit(false);
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); commit(true); };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+
+/* ---------------- 事件 ---------------- */
+$('clock').addEventListener('input', (e) => { state.clock = e.target.value; commit(true); });
+$('viewer').addEventListener('change', (e) => { viewerId = e.target.value; if (window.__vrmOwnsView) { try { selectActor(viewerId); } catch (err) {} } render(false); send('state', { viewerName:(state.actors.find(a=>a.id===viewerId)||{}).name }); });
+$('speaker').addEventListener('change', (e) => { speakerId = e.target.value; render(false); });
+$('sprite-pick').addEventListener('change', (e) => {
+  const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
+  if (!cur) return;
+  const val = e.target.value;
+  if (vrmCatalog.some(m => m.id === val)) cur.vrm = val; else delete cur.vrm;
+  commit(true);
+  if (window.__vrmStage && window.__vrmStage.refreshModel) window.__vrmStage.refreshModel(cur.id);
+});
+$('fpv-big').addEventListener('click', () => {
+  const box = $('fpv-box');
+  const on = box.classList.toggle('big');
+  $('fpv-big').textContent = on ? '还原' : '放大';
+  drawFirstPerson();
+});
+$('map').addEventListener('pointerdown', (e) => {
+  const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
+  const p = svgPoint(e); a.x = p.x; a.y = p.y; a.room = roomAt(p.x,p.y); commit(true);
+});
+$('group-pick').addEventListener('change', (e) => {
+  activeGroupId = e.target.value;
+  send('group:open', { groupId: activeGroupId });
+  $('chat-status').textContent = activeGroupId ? '切换房间中…' : '切换单聊中…';
+});
+$('btn-room-new').addEventListener('click', () => {
+  if (!parentTarget()) { $('chat-notice').textContent = '请在酒馆扩展面板内创建房间（独立预览不连酒馆）'; return; }
+  $('room-create-bar').style.display = 'flex';
+  $('room-new-name').value = '房间 ' + (groups.length + 1);
+  $('room-new-name').focus();
+});
+$('btn-room-cancel').addEventListener('click', () => { $('room-create-bar').style.display = 'none'; });
+$('btn-room-create').addEventListener('click', () => {
+  const name = $('room-new-name').value.trim(); if (!name) return;
+  $('btn-room-create').disabled = true;
+  send('room:create', { name });
+  $('chat-status').textContent = '正在酒馆创建群聊…';
+});
+$('room-new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-room-create').click(); });
+$('btn-room-del').addEventListener('click', () => {
+  if (!activeGroupId) return;
+  const g = groups.find(x => x.id === activeGroupId);
+  if (!confirm('删除房间「' + (g ? g.name : '') + '」及酒馆中对应的群聊与聊天记录？此操作不可撤销。')) return;
+  send('room:delete', { groupId: activeGroupId });
+  $('chat-status').textContent = '正在删除房间与群聊…';
+});
+$('btn-card-add').addEventListener('click', () => {
+  const c = cards[Number($('card-pick').value)];
+  if (!c) { $('chat-notice').textContent = '尚未从酒馆同步到角色卡'; return; }
+  const exist = state.actors.find(a => a.name === c.name);
+  if (exist) { selectActor(exist.id); $('chat-notice').textContent = '「'+c.name+'」已在房间里，已选中'; return; }
+  const spots = [[150,140],[340,150],[250,250],[400,270],[180,430],[360,470],[560,120],[660,180],[560,470],[860,160],[860,420]];
+  const spotAt = (i, room) => (P && P.suggestSpot) ? P.suggestSpot(mapId, room, i) : { x:spots[i % spots.length][0], y:spots[i % spots.length][1], room: roomAt(spots[i % spots.length][0], spots[i % spots.length][1]) };
+  const [x,y] = spots[state.actors.length % spots.length];
+  const sp = spotAt(state.actors.length, '客厅');
+  const id = 'a' + Date.now().toString(36);
+  state.actors.push({ id, name:c.name, cardId:c.id||'', avatar:c.avatar||'', room:sp.room, x:sp.x, y:sp.y, facing:180 });
+  selectedId = viewerId = speakerId = id;
+  commit(true); renderControls();
+  $('chat-notice').textContent = '已加入「'+c.name+'」';
+});
+$('btn-refresh').addEventListener('click', () => {
+  const btn = $('btn-refresh');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = '刷新中…';
+  const t0 = Date.now();
+  lastInitAt = 0;
+  try { if (parentTarget()) send('ready'); } catch (e) {}
+  const done = () => {
+    btn.disabled = false; btn.textContent = old;
+    $('chat-notice').textContent = '已向酒馆重新同步 · ' + new Date().toLocaleTimeString('zh-CN', { hour12:false });
+  };
+  const check = () => {
+    if (lastInitAt && lastInitAt >= t0) { done(); return; }
+    if (Date.now() - t0 >= 1500) { location.reload(); return; }
+    setTimeout(check, 120);
+  };
+  setTimeout(check, 120);
+});
+$('btn-sync-group').addEventListener('click', () => {
+  const incoming = cards.filter(c => c.inGroup && !state.actors.some(a => a.name === c.name));
+  if (!incoming.length) { $('chat-notice').textContent = '群成员已全部在房间里'; return; }
+  const spots = [[150,140],[340,150],[250,250],[400,270],[180,430],[360,470],[560,120],[660,180],[560,470],[860,160],[860,420]];
+  incoming.forEach((c,k) => {
+    const n = state.actors.length+k;
+    const sp = (P && P.suggestSpot) ? P.suggestSpot(mapId, null, n) : { x:spots[n % spots.length][0], y:spots[n % spots.length][1], room:'客厅' };
+    state.actors.push({ id:'a'+Date.now().toString(36)+k, name:c.name, cardId:c.id||'', avatar:c.avatar||'', room:sp.room, x:sp.x, y:sp.y, facing:180 });
+  });
+  commit(true); renderControls();
+  $('chat-notice').textContent = '已同步 ' + incoming.length + ' 名群成员到房间';
+});
+$('btn-del').addEventListener('click', () => {
+  const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
+  state.actors = state.actors.filter(x=>x.id!==a.id);
+  selectedId = viewerId = speakerId = state.actors.length ? state.actors[0].id : null;
+  commit(true); renderControls();
+});
+$('lore-text').addEventListener('input', () => { loreDirty = true; });
+$('btn-lore-save').addEventListener('click', () => {
+  lore = $('lore-text').value;
+  loreDirty = false;
+  if (parentTarget()) { send('lore:save', { text: lore }); $('lore-status').textContent = '保存中…'; }
+  else {
+    try { localStorage.setItem('house-state-3d:lore', lore); } catch(e) {}
+    $('lore-status').textContent = lore.length ? '已保存到本地草稿 · ' + lore.length + ' 字' : '已清空本地草稿';
+    render(false);
+  }
+});
+$('btn-rule-add').addEventListener('click', () => {
+  rules.push({ word:'新规则', enabled:true, volume:60, radius:360, solid:42, frosted:22, door:4, targetOnly:false, note:'自定义声音规则' });
+  renderRuleRows();
+});
+$('rule-rows').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  const r = rules[Number(tr.dataset.i)]; if (!r) return;
+  const k = e.target.dataset.k; if (!k) return;
+  r[k] = e.target.type === 'checkbox' ? e.target.checked : (k === 'word' || k === 'note' ? e.target.value : Number(e.target.value));
+  render(false);
+});
+$('btn-rule-save').addEventListener('click', () => {
+  for (const k of Object.keys(cfg)) { const inp = $('cfg-'+k); if (inp) cfg[k] = Number(inp.value); }
+  if (parentTarget()) { send('rules:save', { rules, cfg }); $('chat-notice').textContent = '规则与物理参数已保存'; }
+  else { $('chat-notice').textContent = '独立预览仅本地生效'; }
+  render(false);
+});
+
+function doChatSend() {
+  const inp = $('chat-text'), text = inp.value.trim();
+  if (!text || busy) return;
+  const sender = $('chat-as').value || (roster[0] || '我');
+  const asPlayer = $('chat-ai').checked;
+  inp.value = ''; $('chat-notice').textContent = '';
+  if (!parentTarget()) {
+    const meName = (myActor() && myActor().name) || '我';
+    messages.push({ name:sender, mes:text, is_user: sender === meName || sender === '我' || sender === 'aser' });
+    renderChat(); render(false); return;
+  }
+  send('chat:send', { text, sender, asPlayer, groupId: activeGroupId });
+  $('chat-status').textContent = '已发往酒馆';
+}
+$('chat-send').addEventListener('click', doChatSend);
+$('chat-text').addEventListener('input', () => render(false));
+$('chat-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChatSend(); } });
+
+let _lastErr = '', _lastAt = 0;
+function describeErr(err) {
+  if (err == null) return 'null';
+  if (typeof err === 'string') return err;
+  if (err instanceof Error || (err && err.stack)) {
+    const st = String(err.stack || '').trim();
+    if (st) return st;
+    return ((err.name ? err.name + ': ' : '') + (err.message || '')).trim() || String(err);
+  }
+  if (typeof err === 'object') {
+    if (typeof err.status === 'number') {
+      return 'HTTP ' + err.status + (err.statusText ? ' ' + err.statusText : '') + (err.url ? ' ' + err.url : '') + (err.message ? ' | ' + err.message : '');
+    }
+    try {
+      const seen = new WeakSet();
+      const j = JSON.stringify(err, (k, v) => {
+        if (typeof v === 'object' && v !== null) { if (seen.has(v)) return '[circular]'; seen.add(v); }
+        if (typeof v === 'string' && v.length > 300) return v.slice(0, 300) + '…';
+        return v;
+      });
+      if (j && j !== '{}') return j;
+    } catch (e) {}
+    try {
+      const keys = Object.keys(err);
+      if (keys.length) return keys.map(k => k + '=' + String(err[k]).slice(0, 200)).join('; ');
+    } catch (e) {}
+    try { return Object.prototype.toString.call(err) + ' ' + String(err); } catch (e) {}
+  }
+  return String(err);
+}
+function reportViewError(where, err) {
+  const detail = describeErr(err);
+  const msg = '[' + (parentTarget() ? '副屏报错' : '独立预览报错') + '] ' + where + ': ' + detail.slice(0, 600);
+  const now = Date.now();
+  if (msg === _lastErr && now - _lastAt < 5000) return;
+  _lastErr = msg; _lastAt = now;
+  console.error(msg);
+  try {
+    const t = parentTarget();
+    if (t) t.postMessage({ module: MODULE, type: 'view:error', text: msg }, location.origin);
+  } catch (e) {}
+  try { fetch('/api/plugins/house-state-log/perception', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ room:'副屏错误', lines:[msg] }) }).catch(()=>{}); } catch(e) {}
+  try { $('chat-notice').textContent = msg; } catch(e) {}
+}
+function isOwnViewErr(text) { return /house-state|house\.html|physics\.js/i.test(String(text || '')); }
+window.addEventListener('error', (e) => {
+  const src = (e.filename || '') + ' ' + (e.message || '');
+  if (!isOwnViewErr(src)) return;
+  reportViewError(e.message || 'window.error', e.error || e.message);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const d = describeErr(e.reason);
+  if (!isOwnViewErr(d)) return;
+  reportViewError('unhandledrejection', e.reason);
+});
+
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  const d = e.data; if (!d || d.module !== MODULE) return;
+  if (d.type === 'init' && d.state) {
+    lastInitAt = Date.now();
+    if (d.resBase) {
+      window.__resBase = String(d.resBase).replace(/\/+$/, '');
+      if (window.__vrmStage && window.__vrmStage.setResBase) window.__vrmStage.setResBase(window.__resBase);
+      try { loadVrmCatalog(window.__resBase).then(() => render(false)); } catch (e) {}
+    }
+    if (d.version && d.version !== MY_VERSION) {
+      const q = new URLSearchParams(location.search); q.set('v', d.version);
+      location.href = location.pathname + '?' + q.toString();
+      return;
+    }
+    // 本扩展固定「理想公寓 1LDK」3D 几何，先把几何切对再套角色位置
+    applyMapGeometry('apartment3d', d.mapName || '理想公寓 1LDK',
+      d.rooms, d.roomRects, d.walls, Array.isArray(d.furniture) ? d.furniture : undefined);
+    state = { clock:d.state.clock || '', actors:(d.state.actors || []).map(a => Object.assign({x:240,y:180,facing:0,room:ROOMS[0]}, a)) };
+    try { assignDefaultVrms(); separateOverlappingActors(); } catch (e) {}
+    roster = Array.isArray(d.cards) ? d.cards.map(c=>c.name) : (Array.isArray(d.roster) ? d.roster : []);
+    cards = Array.isArray(d.cards) ? d.cards : [];
+    const newGroupId = d.activeGroupId || '';
+    const switchedRoom = newGroupId !== activeGroupId;
+    groups = Array.isArray(d.groups) ? d.groups : [];
+    activeGroupId = newGroupId;
+    roomGroups = d.roomGroups && typeof d.roomGroups === 'object' ? d.roomGroups : {};
+    lore = d.lore || '';
+    if (loreDirty && !switchedRoom) {
+      // 保留用户尚未保存的输入，只更新状态提示，防止保存瞬间被并发 init 清空
+      $('lore-status').textContent = '仍有未保存的编辑（点「保存世界观」落盘）';
+    } else {
+      loreDirty = false;
+      $('lore-text').value = lore;
+      $('lore-status').textContent = lore.length ? '已加载本房间世界观 · ' + lore.length + ' 字' : '本房间尚未填写世界观';
+    }
+    overview = Array.isArray(d.overview) ? d.overview : [];
+    if (Array.isArray(d.messages)) { messages = d.messages; renderChat(); }
+    if (Array.isArray(d.rules) && d.rules.length) rules = d.rules;
+    if (d.cfg && typeof d.cfg === 'object') cfg = Object.assign({}, cfg, d.cfg);
+    if (!selectedId || !state.actors.some(a=>a.id===selectedId)) selectedId = state.actors.length ? state.actors[0].id : null;
+    if (!viewerId || !state.actors.some(a=>a.id===viewerId)) viewerId = selectedId;
+    if (!speakerId || !state.actors.some(a=>a.id===speakerId)) speakerId = selectedId;
+    const g = groups.find(x => x.id === activeGroupId);
+    $('sync').textContent = (g ? '房间「'+g.name+'」· '+state.actors.length+' 名在场' : '单聊 · '+state.actors.length+' 名在场') + ' · ' + mapName + (d.version ? ' · v'+d.version : '');
+    updateMapName();
+    render(true); renderRuleRows();
+  } else if (d.type === 'chat:push' && Array.isArray(d.messages)) {
+    messages = d.messages;
+    if (Array.isArray(d.overview)) overview = d.overview;
+    renderChat(); render(false);
+  } else if (d.type === 'room:created') {
+    activeGroupId = d.room && d.room.id ? String(d.room.id) : activeGroupId;
+    $('room-create-bar').style.display = 'none'; $('btn-room-create').disabled = false;
+    $('chat-notice').textContent = (d.room && d.room.reused ? '已打开同名群聊「' : '已在酒馆创建群聊「') + (d.room ? d.room.name : '') + '」，聊天记录与酒馆共用';
+    $('chat-status').textContent = '房间=群聊 · 记录共用';
+  } else if (d.type === 'room:deleted') {
+    activeGroupId = ''; $('chat-notice').textContent = '房间与酒馆群聊已同步删除';
+    $('chat-status').textContent = '已删除房间';
+  } else if (d.type === 'lore:saved') {
+    const incoming = d.text || '';
+    lore = incoming;
+    loreDirty = false;
+    $('lore-text').value = lore;
+    $('lore-status').textContent = (lore.length ? '已保存并注入本房间 · ' + lore.length + ' 字' : '已清空本房间世界观')
+      + (d.key ? '（' + d.key + '）' : '');
+    render(false);
+  } else if (d.type === 'chat:notice') {
+    $('chat-notice').textContent = d.text || '';
+    $('btn-room-create').disabled = false;
+  } else if (d.type === 'chat:busy') {
+    busy = !!d.busy; $('chat-send').disabled = busy;
+    $('chat-status').textContent = busy ? '模型生成中…' : (activeGroupId ? '房间=群聊 · 记录共用' : '与酒馆同步');
+  } else if (d.type === 'res:changed' && d.resBase) {
+    window.__resBase = String(d.resBase).replace(/\/+$/, '');
+    if (window.__vrmStage && window.__vrmStage.setResBase) window.__vrmStage.setResBase(window.__resBase);
+    try { loadVrmCatalog(window.__resBase).then(() => render(false)); } catch (e) {}
+  }
+});
+
+/* ---------------- 玩家操控：WASD / 方向键 / 屏幕方向键 ---------------- */
+const WALK_KEYS = {
+  KeyW:'up', ArrowUp:'up', KeyS:'down', ArrowDown:'down',
+  KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
+};
+const walk = { held:new Set(), active:false, raf:0, lastT:0, lastRender:0, dirty:false, touched:false, run:false, targetFacing:null };
+// 桌面 60fps；触屏/手机 30fps，给精细绘制留余量
+const WALK_RENDER_MS = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 34 : 15;
+const normDeg = (a) => ((Number(a) || 0) % 360 + 360) % 360;
+const angDiff = (target, cur) => ((target - cur + 540) % 360) - 180;
+// 平滑转身：朝目标角度取最短弧，指数缓动收尾 + 最大角速度限制（默认 240°/s），不再瞬间弹视角
+function stepFacing(a, targetDeg, dt) {
+  const rate = Math.max(30, Number(cfg.turnSpeed) || 240);
+  const cur = normDeg(a.facing);
+  const diff = angDiff(targetDeg, cur);
+  if (Math.abs(diff) <= 0.05) { a.facing = normDeg(targetDeg); return; }
+  let step = diff * (1 - Math.exp(-14 * dt));
+  const maxStep = rate * dt;
+  if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
+  if (Math.abs(diff) < 0.6) step = diff;
+  a.facing = normDeg(cur + step);
+}
+function walkTokenDir(tok) {
+  if (tok.startsWith('pad:')) return tok.slice(4);
+  return WALK_KEYS[tok] || '';
+}
+function walkInputDir() {
+  let up=false, down=false, left=false, right=false;
+  for (const tok of walk.held) {
+    const d = walkTokenDir(tok);
+    if (d === 'up') up = true; else if (d === 'down') down = true;
+    else if (d === 'left') left = true; else if (d === 'right') right = true;
+  }
+  const sx = (right?1:0) - (left?1:0); // 屏幕右为正
+  const sy = (down?1:0) - (up?1:0);   // 屏幕下为正
+  if (!sx && !sy) return null;
+  // 等距投影反解到地图世界方向：屏幕上=世界(-1,-1) 归一化，屏幕上/下/左/右分别对应 4 张朝向贴图
+  let dx = sx + sy, dy = -sx + sy;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dx / len, y: dy / len };
+}
+function isTypingTarget(t) {
+  if (!t) return false;
+  const tag = String(t.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
+}
+function renderWalkTip() {
+  const tip = $('walk-tip'); if (!tip) return;
+  const me = myActor();
+  tip.textContent = me ? ('操控 ' + me.name + '：WASD / 方向键（Shift 加速）') : '操控：先把自己的角色加入房间';
+}
+// 行走时只重绘地图角色/视锥/第一人称/感知条，不重建下拉与聊天等整页 DOM，保持流畅
+function renderWalkVisual() {
+  if (!window.__vrmOwnsView && !mapView3d) { drawOverlay(); drawActors(); drawFirstPerson(); }
+  schedule3dSync(); renderSenseMini(); renderWalkTip();
+}
+function stopWalk(save) {
+  if (walk.raf) { cancelAnimationFrame(walk.raf); walk.raf = 0; }
+  walk.active = false; walk.lastT = 0; walk.lastRender = 0; walk.run = false; walk.targetFacing = null;
+  if (walk.held.size) walk.held.clear();
+  if (walk.dirty) {
+    walk.dirty = false;
+    if (save !== false) commit(true); else render(false);
+  } else if (walk.touched) {
+    if (save !== false) commit(true); else render(false);
+  }
+  walk.touched = false;
+}
+function ensureWalk() {
+  const me = myActor();
+  if (!me) {
+    $('chat-notice').textContent = '你的角色不在房间里：先在上方「角色卡」选自己的卡并点「加入房间」';
+    walk.held.clear(); return false;
+  }
+  if (selectedId !== me.id) selectedId = me.id;
+  if (viewerId !== me.id) {
+    viewerId = me.id;
+    const v = $('viewer'); if (v) v.value = viewerId;
+  }
+  walk.touched = true;
+  if (!walk.active) {
+    walk.active = true; walk.lastT = 0; walk.lastRender = 0; walk.targetFacing = null;
+    walk.raf = requestAnimationFrame(walkFrame);
+  }
+  renderWalkVisual();
+  return true;
+}
+function walkFrame(now) {
+  if (!walk.active) return;
+  const me = myActor();
+  if (!me) { stopWalk(true); return; }
+  const dt = walk.lastT ? Math.min(0.05, Math.max(0.001, (now - walk.lastT) / 1000)) : 0.016;
+  walk.lastT = now;
+  const dir = walkInputDir();
+  let changed = false;
+  if (!dir) {
+    // 松开按键后先把最后一段转身平滑转完，再保存退出，避免急停/半截朝向
+    if (walk.targetFacing != null) {
+      const before = normDeg(me.facing);
+      stepFacing(me, walk.targetFacing, dt);
+      if (Math.abs(angDiff(me.facing, before)) > 0.001) { walk.dirty = true; changed = true; }
+      if (Math.abs(angDiff(walk.targetFacing, me.facing)) <= 0.2) { me.facing = normDeg(walk.targetFacing); walk.targetFacing = null; }
+    }
+    if (walk.targetFacing == null) {
+      if (changed && now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
+      stopWalk(true); return;
+    }
+    if (now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
+    walk.raf = requestAnimationFrame(walkFrame);
+    return;
+  }
+  const speed = Math.max(20, Number(cfg.walkSpeed) || 110) * (walk.run ? 1.8 : 1);
+  const dist = speed * dt;
+  const res = (P && P.moveActorStep) ? P.moveActorStep(me, dir.x * dist, dir.y * dist, mapId, { radius: 7 }) : null;
+  if (res && res.moved) {
+    me.x = res.x; me.y = res.y;
+    if (res.room) me.room = res.room;
+    walk.dirty = true; changed = true;
+  }
+  // 移动时朝实际移动方向；被墙/家具挡住时朝按键方向原地平滑转身
+  const targetDeg = (res && res.moved) ? res.facing : normDeg(Math.atan2(dir.y, dir.x) * 180 / Math.PI);
+  walk.targetFacing = targetDeg;
+  const beforeF = normDeg(me.facing);
+  stepFacing(me, targetDeg, dt);
+  if (Math.abs(angDiff(me.facing, beforeF)) > 0.001) { walk.dirty = true; changed = true; }
+  if (changed && now - walk.lastRender >= WALK_RENDER_MS) { walk.lastRender = now; renderWalkVisual(); }
+  walk.raf = requestAnimationFrame(walkFrame);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') walk.run = true;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isTypingTarget(e.target)) return;
+  if (mapView3d || window.__vrmOwnsView) return; // 3D 大场景自己处理漫游按键，避免把隐藏的 2.5D 小人带着走
+  if (!WALK_KEYS[e.code]) return;
+  if (!myActor()) return;
+  e.preventDefault();
+  if (!walk.held.has(e.code)) {
+    walk.held.add(e.code);
+    ensureWalk();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') walk.run = false;
+  if (!WALK_KEYS[e.code]) return;
+  if (walk.held.delete(e.code) && !walk.held.size) {
+    if (!walk.active) stopWalk(true); // 行走循环还在跑时，由下一帧转完剩余角度再自动保存
+  }
+});
+window.addEventListener('blur', () => { if (walk.held.size || walk.active) stopWalk(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && (walk.held.size || walk.active)) stopWalk(true); });
+// 焦点回到副屏页面上时，通知 3D iframe 松开可能丢失 keyup/pointerup 的按键，防止角色一直自己走
+function release3dInput() {
+  try { const mf = $('map3d-frame'); if (mf && mf.contentWindow) mf.contentWindow.postMessage({ source:'house-state', type:'h3d:release' }, location.origin); } catch (e) {}
+}
+window.addEventListener('focus', release3dInput);
+document.addEventListener('pointerdown', release3dInput, true);
+document.querySelectorAll('#walk-pad button[data-walk]').forEach((btn) => {
+  const tok = 'pad:' + btn.dataset.walk;
+  const press = (e) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    if (mapView3d || window.__vrmOwnsView) return;
+    if (!myActor()) { ensureWalk(); return; }
+    try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+    walk.held.add(tok);
+    ensureWalk();
+  };
+  const release = () => {
+    if (walk.held.delete(tok) && !walk.held.size) {
+      if (!walk.active) stopWalk(true);
+    }
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+});
+
+/* ---------------- 初始化（3D 专供：固定理想公寓 1LDK + 房间内所有角色 VRM） ---------------- */
+try {
+  if (P && P.getMap) {
+    const mp = P.getMap('apartment3d');
+    if (mp) applyMapGeometry(mp.id, mp.name || '理想公寓 1LDK', mp.rooms, mp.roomRects, mp.walls, mp.furniture);
+  }
+} catch (e) {}
+drawBase();
+try {
+  const _initParams = new URLSearchParams(location.search);
+  const _initRes = String(_initParams.get('res') || window.__resBase || '').trim().replace(/\/+$/, '');
+  if (_initRes) window.__resBase = _initRes;
+} catch (e) {}
+try {
+  const raw = localStorage.getItem(LS_KEY);
+  if (raw && !parentTarget()) { const p = JSON.parse(raw); if (p && Array.isArray(p.actors)) state = p; }
+  const l = localStorage.getItem('house-state-3d:lore');
+  if (l && !parentTarget()) { lore = l; $('lore-text').value = l; $('lore-status').textContent = '已加载本地草稿 · ' + l.length + ' 字'; }
+} catch (e) {}
+if (!state.actors.length) {
+  const s1 = (P && P.suggestSpot) ? P.suggestSpot(mapId, '客厅', 0) : { room:'客厅', x:648, y:375 };
+  const s2 = (P && P.suggestSpot) ? P.suggestSpot(mapId, '客厅', 4) : { room:'客厅', x:656, y:373 };
+  state = { clock:'20:30', actors:[
+    { id:'a1', name:'我', cardId:'', avatar:'', room:s1.room, x:s1.x, y:s1.y, facing:20, vrm:'houjou_map.vrm' },
+    { id:'a2', name:'音缘', cardId:'', avatar:'', room:s2.room, x:s2.x, y:s2.y, facing:200, vrm:'yinyuan_full.vrm' },
+  ]};
+}
+// 先从资源服务读出 models/vrm 里全部 VRM，再给没有绑定 / 绑定已失效的角色补默认模型
+try { await loadVrmCatalog(window.__resBase || 'http://127.0.0.1:8752'); } catch (e) {}
+try { separateOverlappingActors(); assignDefaultVrms(); } catch (e) {}
+render(true); renderRuleRows();
+if (parentTarget()) send('ready');
+
+/* ---------------- 启动 VRM 3D 舞台（three.js + three-vrm，资源从手机 Termux 服务加载） ---------------- */
+(async () => {
+  try {
+    const params = new URLSearchParams(location.search);
+    const initialRes = String(params.get('res') || window.__resBase || '').trim().replace(/\/+$/, '');
+    if (initialRes) window.__resBase = initialRes;
+    const mod = await import('./vrm-stage.js?v=' + encodeURIComponent(MY_VERSION) + '&t=' + Date.now());
+    window.__vrmStage = await mod.initVrmStage({
+      getState: () => state,
+      getMessages: () => messages,
+      getSelectedId: () => selectedId,
+      getCfg: () => cfg,
+      getPhysics: () => P,
+      getResBase: () => window.__resBase || 'http://127.0.0.1:8752',
+      getVrmCatalog: () => vrmCatalog,
+      myActor: () => myActor(),
+      userActorName: () => userActorName(),
+      selectActor: (id) => selectActor(id),
+      commit: (toParent) => commit(toParent === false ? false : true),
+      refreshUi: () => { try { render(false); } catch (e) {} },
+    });
+  } catch (e) {
+    const box = document.getElementById('vrm-loading-text');
+    if (box) box.innerHTML = '3D 舞台脚本加载失败：' + String(e && e.message || e);
+    console.error('[house-state-3d] vrm-stage init failed', e);
+  }
+})();
+
+// 副屏独立窗口自动跟随主窗版本，无需手动关闭重开
+let syncBusy = false;
+setInterval(async () => {
+  if (syncBusy) return;
+  syncBusy = true;
+  try {
+    const r = await fetch('./manifest.json?t=' + Date.now(), { cache:'no-store', credentials:'same-origin' });
+    if (r.ok) {
+      const j = await r.json();
+      const short = String(j.version || '').split('.').slice(0, 2).join('.');
+      if (short && short !== MY_VERSION && !busy && !$('chat-text').value.trim()) {
+        location.href = location.pathname + '?v=' + encodeURIComponent(short);
+      }
+    }
+  } catch (e) {}
+  finally { syncBusy = false; }
+}, 4000);
+</script>
+</body>
+</html>
