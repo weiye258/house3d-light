@@ -321,7 +321,7 @@ export async function initVrmStage(opts) {
   };
   function initRenderer() {
     renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, alpha: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1.25 : 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1 : 1.5));
     renderer.setClearColor(0x141922, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -453,9 +453,30 @@ export async function initVrmStage(opts) {
   }
 
   // ---------- VRM 清理 / 对齐（沿用桌宠适配器经验） ----------
+  function downscaleVrmTexture(tex, maxSize) {
+    if (!tex || !tex.image) return;
+    const img = tex.image;
+    const w = img.width || img.naturalWidth || 0;
+    const h = img.height || img.naturalHeight || 0;
+    if (!w || !h || (w <= maxSize && h <= maxSize)) return;
+    const scale = Math.min(maxSize / w, maxSize / h);
+    const nw = Math.max(1, Math.round(w * scale));
+    const nh = Math.max(1, Math.round(h * scale));
+    try {
+      const c = document.createElement('canvas');
+      c.width = nw; c.height = nh;
+      const g = c.getContext('2d');
+      if (!g) return;
+      g.drawImage(img, 0, 0, nw, nh);
+      tex.image = c;
+      tex.needsUpdate = true;
+    } catch (e) {}
+  }
   function cleanVrmMaterials(root) {
     const helperMat = /silhouette|shadowcast/i;
     const genitalMat = /mnpb/i;
+    const maxTex = IS_COARSE ? 512 : 1024; // 4096/2048 贴图直接降到上限，显存/上传时间省一个数量级
+    const seenTex = new Set();
     root.traverse((o) => {
       if (!o.isMesh || !o.material) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -471,6 +492,10 @@ export async function initVrmStage(opts) {
       mats.forEach((m) => {
         if (!m) return;
         if (m.map && m.map.colorSpace !== THREE.SRGBColorSpace) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.needsUpdate = true; }
+        // 收集材质用到的所有贴图（含 MToon 的 shade/normal/rim/outline 贴图与 uniforms）
+        const collect = (v) => { if (v && v.isTexture && !seenTex.has(v)) { seenTex.add(v); downscaleVrmTexture(v, maxTex); } };
+        try { for (const k in m) { if (k === 'uniforms') continue; collect(m[k]); } } catch (e) {}
+        try { if (m.uniforms) for (const k in m.uniforms) collect(m.uniforms[k] && m.uniforms[k].value); } catch (e) {}
       });
     });
   }
@@ -1247,10 +1272,11 @@ export async function initVrmStage(opts) {
       applyOrbit(52);
     }
   }
+  let bubbleVec = null;
   function updateBubbles(now) {
     if (!camera) return;
     const w = host.clientWidth || 1, h = host.clientHeight || 1;
-    const v = new THREE.Vector3();
+    const v = bubbleVec || (bubbleVec = new THREE.Vector3());
     const me = myActorSafe();
     for (const slot of slots.values()) {
       const el = slot.bubbleEl; if (!el) continue;
@@ -1287,9 +1313,14 @@ export async function initVrmStage(opts) {
     if (hintEl) hintEl.dataset.dbg = JSON.stringify(api.getDebug());
   }
 
-  let lastTickAt = 0;
+  let lastTickAt = 0, lastDrawAt = 0;
   function tick(now) {
     if (!ready) return;
+    // 页面/窗口不可见时不要空转；恢复时重新计时避免大 dt 跳帧
+    if (document.hidden || !renderer || renderer.domElement.clientWidth === 0 || renderer.domElement.clientHeight === 0) {
+      lastFrameT = 0;
+      return;
+    }
     lastTickAt = now;
     const dt = Math.min(0.05, Math.max(0.001, lastFrameT ? (now - lastFrameT) / 1000 : 0.016));
     lastFrameT = now;
@@ -1311,6 +1342,10 @@ export async function initVrmStage(opts) {
   }
   function frame(now) {
     requestAnimationFrame(frame);
+    if (document.hidden) return;
+    // 触屏/手机锁 30fps（减少发热降频造成的卡顿）；桌面 60fps
+    if (IS_COARSE && now - lastDrawAt < 32) return;
+    lastDrawAt = now;
     tick(now);
   }
 

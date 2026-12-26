@@ -130,7 +130,7 @@ const EMBED = QS.get('embed') === '1';
 const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
 const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
 const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
-const ASSET_V = QS.get('v') || '1.58';
+const ASSET_V = QS.get('v') || '1.59';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
 if (EMBED_ROAM) document.body.classList.add('embed-roam');
@@ -146,7 +146,7 @@ const SPAWN = { x: -1.19, z: 3.37, yaw: -0.34, pitch: 0 };
 
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -154,6 +154,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.16;
 renderer.shadowMap.enabled = !IS_COARSE;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// 太阳和家具都是静止的：阴影贴图只烘一次，不要每帧把 33 万面重画进 shadow map
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 stage.appendChild(renderer.domElement);
 const canvas = renderer.domElement;
 
@@ -365,7 +368,10 @@ async function loadScene() {
     const root = gltf.scene;
     setupMaterials(root);
     scene.add(root);
+    renderer.shadowMap.needsUpdate = true;
     loaded = true;
+    sceneRev++;
+    lastViewKey = '';
     if (EMBED_VIEW) {
       for (const s of shellNodes) s.visible = true;
       applyFpCamera();
@@ -671,6 +677,8 @@ function labelTex(text) {
   labelTexCache.set(s, t);
   return t;
 }
+let sceneRev = 0;
+let lastViewKey = '';
 const ringGeo = new THREE.RingGeometry(0.27, 0.35, 36);
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb37a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
 const viewerRingMat = new THREE.MeshBasicMaterial({ color: 0x5ec7c9, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
@@ -715,6 +723,7 @@ function updateActors(list, viewerId) {
     lb.renderOrder = 12;
     actorGroup.add(lb);
   }
+  sceneRev++;
 }
 function applySync(d) {
   if (!d || d.type !== 'h3d:sync') return;
@@ -747,6 +756,7 @@ window.addEventListener('resize', () => {
   if (loaded && mode === 'fps') applyFpCamera(); else camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (loaded && mode !== 'fps') applyOrbit();
+  sceneRev++;
 });
 
 /* ---------- 小人朝向贴图：俯瞰正面朝观众，漫游按真实朝向相对镜头 ---------- */
@@ -783,13 +793,28 @@ let debugTick = 0;
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (loaded) {
+    // 页面/窗口隐藏、iframe 被 display:none、或画布尺寸为 0 时不要空转渲染
+    if (document.hidden || canvas.clientWidth === 0 || canvas.clientHeight === 0) {
+      requestAnimationFrame(tick);
+      return;
+    }
     if (mode === 'fps') { updateFps(dt); reportPlayer(false); }
     // 防止 keyup 丢失（切焦点/锁鼠标）导致某个方向键卡住、角色一直自己走
     if (keys.size && lastKeyAt && performance.now() - lastKeyAt > 1800) keys.clear();
-    updateBillboardDirs();
-    renderer.render(scene, camera);
-    if ((++debugTick % 12) === 0) {
-      document.body.dataset.h3d = JSON.stringify({ mode, fp: { x: +fp.x.toFixed(3), z: +fp.z.toFixed(3), yaw: +fp.yaw.toFixed(3) }, orbit: { theta: +orbit.theta.toFixed(3), phi: +orbit.phi.toFixed(3), radius: +orbit.radius.toFixed(2) }, keys: [...keys], pad: [...padKeys], locked: document.pointerLockElement === canvas, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+    // 只有镜头/漫游位置/角色同步/尺寸真的变化时才重绘；静止俯瞰时几乎零 GPU 开销
+    const o = orbit.target;
+    const viewKey = [
+      mode, sceneRev, canvas.width, canvas.height, camera.aspect, camera.fov,
+      orbit.theta.toFixed(4), orbit.phi.toFixed(4), orbit.radius.toFixed(3), o.x.toFixed(3), o.y.toFixed(3), o.z.toFixed(3),
+      fp.x.toFixed(3), fp.z.toFixed(3), fp.yaw.toFixed(4), fp.pitch.toFixed(4), fpvHFov, eyeHeight,
+    ].join('|');
+    if (viewKey !== lastViewKey) {
+      lastViewKey = viewKey;
+      updateBillboardDirs();
+      renderer.render(scene, camera);
+      if ((++debugTick % 12) === 0 || debugTick === 1) {
+        document.body.dataset.h3d = JSON.stringify({ mode, fp: { x: +fp.x.toFixed(3), z: +fp.z.toFixed(3), yaw: +fp.yaw.toFixed(3) }, orbit: { theta: +orbit.theta.toFixed(3), phi: +orbit.phi.toFixed(3), radius: +orbit.radius.toFixed(2) }, keys: [...keys], pad: [...padKeys], locked: document.pointerLockElement === canvas, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+      }
     }
   }
   requestAnimationFrame(tick);

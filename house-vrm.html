@@ -297,7 +297,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.58';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.59';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（3D 版不使用；只给旧 2D 绘制用）
@@ -1091,7 +1091,7 @@ function yaw3dForFacing(facing) {
 }
 function isApt3dMap() { return mapId === 'apartment' || mapId === 'apartment3d'; }
 function ensure3dFrame(which) {
-  if (which !== 'map') return;
+  if (which !== 'map' || window.__vrmOwnsView) return;
   const wantSrc = './house3d.html?embed=1' + (map3dRoam ? '&roam=1' : '') + '&v=' + encodeURIComponent(MY_VERSION);
   if (map3dSrc === wantSrc) return;
   map3dSrc = wantSrc;
@@ -1099,6 +1099,8 @@ function ensure3dFrame(which) {
   $('map3d-frame').src = map3dSrc;
 }
 function sync3dUI() {
+  // VRM 3D 版由 vrm-stage 独占渲染：旧的 house3d iframe 不再加载（否则会在隐藏 iframe 里再跑一份完整 GLB 场景）
+  if (window.__vrmOwnsView) return;
   const apt = isApt3dMap();
   const roam = !!(apt && mapView3d && map3dRoam);
   const wrap = document.querySelector('.map-wrap');
