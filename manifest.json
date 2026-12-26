@@ -4,6 +4,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "workbuddy",
-    "version": "1.36.0",
+    "version": "1.37.0",
     "minimum_client_version": "1.12.0"
 }

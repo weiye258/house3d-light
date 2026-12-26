@@ -99,6 +99,7 @@
       <span><i style="background:#6d5f4e"></i>实墙：挡视线·强隔音</span>
       <span><i style="background:#8fb3bd"></i>磨砂玻璃：轮廓·闷声</span>
       <span><i style="background:#d8b98a;border:1px dashed #9d7a4b"></i>门洞：通视通声</span>
+      <span><i style="background:#f0c07a"></i>视线扇形：实墙/高家具遮挡（矮墙·矮家具不挡）</span>
       <span>拖动角色改位置 · 点空白移动选中角色</span>
       <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
     </div>
@@ -111,6 +112,10 @@
       <button type="button" id="btn-card-add">加入房间</button>
       <button type="button" id="btn-sync-group" title="把当前群聊成员全部加入房间">同步群成员</button>
       <button type="button" class="danger" id="btn-del">删除选中</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <label>小人</label><select id="sprite-pick" style="flex:1"></select>
+      <span class="tip">每个角色单独保存立绘</span>
     </div>
     <div id="sense-mini" class="box"></div>
 
@@ -168,7 +173,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.36';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.37';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -241,7 +246,7 @@ const el = (tag, attrs, text) => {
 };
 const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const roomAt = (x, y) => P ? P.roomAt(x, y, ROOM_RECTS) : (ROOM_RECTS.find(r => x>=r[1]&&x<=r[3]&&y>=r[2]&&y<=r[4]) || ROOM_RECTS[0])[0];
-const castRay = (ox, oy, ang, max) => P ? P.castRay(ox, oy, ang, max, WALLS) : {d:max,kind:'none'};
+const castRay = (ox, oy, ang, max) => P ? P.castRay(ox, oy, ang, max, WALLS, FURNITURE) : {d:max,kind:'none'};
 const sightLevel = (a, b) => P ? P.sightDetail(a, b, cfg, WALLS).level : 'none';
 const hearLevel = (src, dst, ev) => P ? P.hearLevel(src, dst, ev, cfg, WALLS) : 'none';
 const hearDetail = (src, dst, ev) => P ? P.hearDetail(src, dst, ev, cfg, WALLS) : { level:'none', keep:0, heard:'' };
@@ -439,8 +444,13 @@ function drawRichBase(floor, scene, labels) {
       for (let y = y1 + step; y < y2 - 4; y += step) addFloorLine(floor, x1+2, y, x2-2, y, 'rgba(70,95,100,.09)', 1);
     }
   });
-  // 门洞门槛
+  // 门洞门槛（open=餐厨开放式通口，只画一条很淡的边界提示，不做门槛）
   WALLS.forEach((w) => {
+    if (w.kind === 'open') {
+      const a = iso(w.x1, w.y1, 1.6), b = iso(w.x2, w.y2, 1.6);
+      floor.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#c9b79a', 'stroke-width':1.4, 'stroke-dasharray':'3 7', 'stroke-opacity':'.55' }));
+      return;
+    }
     if (w.kind !== 'door') return;
     const t = 11, horiz = Math.abs(w.y2 - w.y1) < Math.abs(w.x2 - w.x1);
     let x1, y1, x2, y2;
@@ -455,7 +465,7 @@ function drawRichBase(floor, scene, labels) {
   FURNITURE.forEach(f => items.push({ key: f.x2 + f.y2 + 6, kind:'furn', f }));
   (mapBlocks || []).forEach(b => items.push({ key: b.x2 + b.y2 + 1, kind:'block', b }));
   WALLS.forEach(w => {
-    if (w.kind === 'door') return;
+    if (w.kind === 'door' || w.kind === 'open') return;
     if (w.kind === 'frosted') { items.push({ key: Math.max(w.x1,w.x2) + Math.max(w.y1,w.y2) + 4, kind:'glass', w }); return; }
     const t = w.kind === 'low' ? 7 : 10;
     let x1, y1, x2, y2;
@@ -503,7 +513,7 @@ function drawLegacyBase(floor, scene, labels) {
   const items = [];
   FURNITURE.forEach((f) => items.push({ key: (f.x1 + f.x2 + f.y1 + f.y2) / 2 - 60, kind:'furn', f }));
   WALLS.forEach((w) => {
-    if (w.kind === 'door') return;
+    if (w.kind === 'door' || w.kind === 'open') return;
     items.push({ key: (w.x1 + w.x2 + w.y1 + w.y2) / 2 - 60, kind:'wall', w });
   });
   items.sort((a, b) => a.key - b.key);
@@ -554,21 +564,26 @@ function updateMapName() {
 
 function drawOverlay() {
   const g = $('overlay'); g.innerHTML = '';
-  const v = state.actors.find(a => a.id === viewerId) || state.actors[0];
-  const sp = state.actors.find(a => a.id === speakerId) || v;
+  const v = state.actors.find(a => a.id === selectedId) || state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const sp = state.actors.find(a => a.id === speakerId) || state.actors.find(a => a.id === viewerId) || v;
   if (!v) return;
-  const fa = (v.facing||0)*Math.PI/180, half = (cfg.fov||68)*Math.PI/180, rays = 28;
+  const fa = (v.facing||0)*Math.PI/180, half = (cfg.fov||68)*Math.PI/180;
+  const range = cfg.sightRange || 340;
+  // 72 条射线：实墙/磨砂玻璃/高家具（衣柜、鞋柜、冰箱）会切断视线；低墙、吧台、矮家具不挡
+  const rays = 72;
   const pts = [isoPts([[v.x, v.y, 0]])];
   for (let i=0;i<=rays;i++) {
     const ang = fa - half + (2*half)*i/rays;
-    const hit = castRay(v.x, v.y, ang, cfg.sightRange||340);
+    const hit = castRay(v.x, v.y, ang, range);
     pts.push(isoPts([[v.x + Math.cos(ang)*hit.d, v.y + Math.sin(ang)*hit.d, 0]]));
   }
   pts.push(isoPts([[v.x, v.y, 0]]));
-  g.appendChild(el('polygon', { points:pts.join(' '), fill:'#f0c07a', 'fill-opacity':'.18', stroke:'#e0a94e', 'stroke-opacity':'.35', 'stroke-width':1 }));
+  g.appendChild(el('polygon', { points:pts.join(' '), fill:'#f0c07a', 'fill-opacity':'.23', stroke:'#d18a2c', 'stroke-opacity':'.68', 'stroke-width':1.4, 'stroke-linejoin':'round' }));
+  // （高家具/墙体的遮挡已由射线直接切出扇形轮廓，不再额外画提示点）
   for (const b of state.actors) {
     if (b.id === v.id) continue;
-    const lv = sightLevel(v, b);
+    const d = P ? P.sightDetail(v, b, cfg, WALLS) : { level:'none', via:'range' };
+    const lv = d.level;
     if (lv === 'none') continue;
     const a = iso(v.x, v.y), c = iso(b.x, b.y);
     g.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:lv==='clear'?'#3c8c72':'#d08a35', 'stroke-width':2, 'stroke-dasharray':lv==='clear'?'':'6 5', 'stroke-opacity':'.85' }));
@@ -612,7 +627,8 @@ function resolveSprites(actors) {
   (actors || []).forEach((a) => {
     const hay = norm((a.name || '') + ' ' + (a.avatar || '') + ' ' + (a.cardId || ''));
     let pick = '';
-    if (a.sprite && SPR_IDS.includes(String(a.sprite))) pick = String(a.sprite);
+    const explicit = a.sprite && SPR_IDS.includes(String(a.sprite)) ? String(a.sprite) : '';
+    if (explicit) { assign[a.id] = explicit; used.add(explicit); return; }
     if (!pick || used.has(pick)) {
       let best = null;
       SPR_POOL.forEach((p) => {
@@ -688,7 +704,7 @@ function snapshotText() {
     `[本房间世界观 / 剧本设定]\n${lore || '（未填写）'}`,
     `[空间事实 · 时钟 ${state.clock || '--:--'}]`,
     `在场角色：${state.actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
-    `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声。`,
+    `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声；开放式通口/吧台矮墙通视通声；冰箱、衣柜、鞋柜等高大物品会挡住视线，矮家具不挡。`,
   ];
   lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
   if (me) {
@@ -813,6 +829,27 @@ function renderRuleRows() {
     const inp = $('cfg-' + k); if (inp) inp.value = cfg[k];
   }
 }
+function renderSpritePick(cur) {
+  const sel = $('sprite-pick');
+  if (!sel) return;
+  if (!SPR_IDS.length) {
+    sel.innerHTML = '<option value="">（未加载小人素材）</option>';
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = !cur;
+  const chosen = cur && cur.sprite && SPR_IDS.includes(String(cur.sprite)) ? String(cur.sprite) : '';
+  let autoId = '';
+  if (cur) {
+    const solo = Object.assign({}, cur); delete solo.sprite;
+    autoId = resolveSprites([solo])[cur.id] || '';
+  }
+  const autoPool = SPR_POOL.find(p => String(p.id) === autoId);
+  const autoName = autoPool ? (autoPool.name || autoPool.id) : (autoId || '自动');
+  sel.innerHTML = '<option value="">自动（当前：' + esc(autoName) + '）</option>' +
+    SPR_POOL.map(p => '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + '</option>').join('');
+  sel.value = chosen;
+}
 function render(full) {
   $('clock').value = state.clock || '';
   if (full) renderControls();
@@ -822,6 +859,7 @@ function render(full) {
   if (cur) selectedId = cur.id;
   $('sel-name').textContent = cur ? cur.name : '（无）';
   $('btn-del').disabled = !cur;
+  renderSpritePick(cur);
   $('snapshot').value = snapshotText();
   renderOverview();
   const ev = currentSpeech();
@@ -871,6 +909,13 @@ function startDrag(e, id) {
 $('clock').addEventListener('input', (e) => { state.clock = e.target.value; commit(true); });
 $('viewer').addEventListener('change', (e) => { viewerId = e.target.value; render(false); send('state', { viewerName:(state.actors.find(a=>a.id===viewerId)||{}).name }); });
 $('speaker').addEventListener('change', (e) => { speakerId = e.target.value; render(false); });
+$('sprite-pick').addEventListener('change', (e) => {
+  const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
+  if (!cur) return;
+  const val = e.target.value;
+  if (val && SPR_IDS.includes(val)) cur.sprite = val; else delete cur.sprite;
+  commit(true);
+});
 $('map').addEventListener('pointerdown', (e) => {
   const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
   const p = svgPoint(e); a.x = p.x; a.y = p.y; a.room = roomAt(p.x,p.y); commit(true);

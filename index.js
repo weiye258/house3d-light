@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.36';
-const MANIFEST_VERSION = '1.36.0';
+const VERSION = '1.37';
+const MANIFEST_VERSION = '1.37.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -343,6 +343,7 @@ function normActor(a, mapId) {
         x: Math.round(Math.max(minX, Math.min(maxX, Number(a.x ?? (minX+maxX)/2) || (minX+maxX)/2))),
         y: Math.round(Math.max(minY, Math.min(maxY, Number(a.y ?? (minY+maxY)/2) || (minY+maxY)/2))),
         facing: Math.round(((Number(a.facing ?? 0) || 0) % 360 + 360) % 360),
+        sprite: String(a.sprite || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32),
     };
 }
 

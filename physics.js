@@ -117,8 +117,11 @@
       { x1:364.3, y1:233.6, x2:432.1, y2:233.6, kind:'door' },
       { x1:432.1, y1:233.6, x2:438.4, y2:233.6, kind:'solid' },
       { x1:438.4, y1:233.6, x2:438.4, y2:372.4, kind:'solid' },
-      // 厨房 | 客厅实墙
-      { x1:509.4, y1:167.3, x2:803.4, y2:167.3, kind:'solid' },
+      // 厨房 | 客厅：原始 Wall 19 其实是开放式餐厨隔断（wood frame 19 是吧台开口）
+      // 左段 x0.16..1.78 是敞开的通口；中段 x1.78..3.37 是 0.89m 半墙+吧台；右段 x3.37..3.89 是实墙柱
+      { x1:512.5, y1:167.3, x2:638.9, y2:167.3, kind:'open' },
+      { x1:638.9, y1:167.3, x2:762.9, y2:167.3, kind:'low' },
+      { x1:762.9, y1:167.3, x2:803.4, y2:167.3, kind:'solid' },
       // 玄关/走廊 | 厨房/客厅隔墙（厨房门、客厅推拉门）
       { x1:509.4, y1:-88.6, x2:509.4, y2:-12.9, kind:'solid' },
       { x1:509.4, y1:-12.9, x2:509.4, y2:67.4, kind:'door' },
@@ -140,16 +143,16 @@
     ],
     furniture: [
       { name:'床', room:'卧室', kind:'bed', x1:241.1, y1:377.1, x2:351, y2:608.7, h:13 },
-      { name:'衣柜', room:'卧室', kind:'wardrobe', x1:194.3, y1:374.7, x2:236.4, y2:701.6, h:36 },
+      { name:'衣柜', room:'卧室', kind:'wardrobe', x1:194.3, y1:374.7, x2:236.4, y2:701.6, h:36, occludes:true },
       { name:'单人沙发', room:'卧室', kind:'sofa', x1:414.2, y1:628.2, x2:478.9, y2:694.5, h:12 },
       { name:'矮柜', room:'卧室', kind:'shelf', x1:260.6, y1:682.1, x2:399.4, y2:700.8, h:11 },
       { name:'马桶', room:'厕所', kind:'toilet', x1:291, y1:1.1, x2:333.9, y2:69, h:14 },
-      { name:'鞋柜', room:'玄关', kind:'shelf', x1:360.4, y1:-66, x2:395.5, y2:-2, h:32 },
+      { name:'鞋柜', room:'玄关', kind:'shelf', x1:360.4, y1:-66, x2:395.5, y2:-2, h:32, occludes:true },
       { name:'洗衣机', room:'洗面所', kind:'washer', x1:248.8, y1:168.8, x2:305.8, y2:225.8, h:17 },
       { name:'洗面台', room:'洗面所', kind:'vanity', x1:444.6, y1:163.4, x2:500.8, y2:230.4, h:15 },
       { name:'浴缸', room:'浴室', kind:'tub', x1:260.6, y1:234.3, x2:342.4, y2:365.4, h:11 },
       { name:'料理台', room:'厨房', kind:'counter', x1:656.8, y1:106.4, x2:801.9, y2:160.2, h:16 },
-      { name:'冰箱', room:'厨房', kind:'fridge', x1:737.9, y1:-21.5, x2:799.5, y2:24.5, h:30 },
+      { name:'冰箱', room:'厨房', kind:'fridge', x1:737.9, y1:-21.5, x2:799.5, y2:24.5, h:30, occludes:true },
       { name:'吧台', room:'客厅', kind:'table', x1:634.2, y1:156.3, x2:761.3, y2:187.5, h:16 },
       { name:'电脑桌', room:'客厅', kind:'desk', x1:745.7, y1:198.5, x2:799.5, y2:319.4, h:13 },
       { name:'显示器', room:'客厅', kind:'screen', x1:788.6, y1:212.5, x2:798, y2:302.2, h:20, label:false },
@@ -246,15 +249,57 @@
     }
     return '客厅';
   }
-  function castRay(ox, oy, angle, maxDist, walls) {
+  // 线段穿过轴对齐矩形（slab 法），返回进入参数 t∈[0,1]，不穿过返回 null
+  function segRectHit(a, b, r, pad) {
+    const p = pad || 0;
+    const x1 = r.x1 - p, x2 = r.x2 + p, y1 = r.y1 - p, y2 = r.y2 + p;
+    let t0 = 0, t1 = 1;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (Math.abs(dx) < 1e-9) { if (a.x < x1 || a.x > x2) return null; }
+    else {
+      let ta = (x1 - a.x) / dx, tb = (x2 - a.x) / dx;
+      if (ta > tb) { const s = ta; ta = tb; tb = s; }
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+      if (t0 > t1) return null;
+    }
+    if (Math.abs(dy) < 1e-9) { if (a.y < y1 || a.y > y2) return null; }
+    else {
+      let ta = (y1 - a.y) / dy, tb = (y2 - a.y) / dy;
+      if (ta > tb) { const s = ta; ta = tb; tb = s; }
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+      if (t0 > t1) return null;
+    }
+    if (t1 < 0 || t0 > 1) return null;
+    return Math.max(0, t0);
+  }
+  // 视线遮挡物：真实高度 ≥1.2m 的大型家具（衣柜 2.27m / 鞋柜 2.35m / 冰箱 1.75m），低矮家具不挡站位视线
+  function sightOccluders(mp) {
+    return ((mp && mp.furniture) || []).filter(f => f.occludes === true);
+  }
+  function segBlockedByObject(a, b, furn) {
+    for (const f of furn || []) {
+      if (!f.occludes) continue;
+      const r = { x1:f.x1 + 2, y1:f.y1 + 2, x2:f.x2 - 2, y2:f.y2 - 2 };
+      if (r.x2 <= r.x1 || r.y2 <= r.y1) continue;
+      const t = segRectHit(a, b, r, 0);
+      if (t !== null && t > 0.015 && t < 0.985) return f.name || true;
+    }
+    return null;
+  }
+  function castRay(ox, oy, angle, maxDist, walls, furn) {
     const ws = walls || WALLS;
     const dx = Math.cos(angle), dy = Math.sin(angle);
     const end = { x:ox + dx*maxDist, y:oy + dy*maxDist };
     let best = { d:maxDist, kind:'none' };
     for (const w of ws) {
-      if (w.kind === 'door' || w.kind === 'low') continue;
+      if (w.kind === 'door' || w.kind === 'low' || w.kind === 'open') continue;
       const t = segCross({x:ox,y:oy}, end, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
       if (t !== null && t*maxDist < best.d) best = { d:t*maxDist, kind:w.kind };
+    }
+    for (const f of (furn || [])) {
+      if (!f.occludes) continue;
+      const t = segRectHit({x:ox,y:oy}, end, f, 0);
+      if (t !== null && t > 0.004 && t*maxDist < best.d) best = { d:t*maxDist, kind:'object' };
     }
     return best;
   }
@@ -263,22 +308,25 @@
   }
   function segClearSolid(a, b, ws) {
     for (const w of ws) {
-      if (w.kind === 'door' || w.kind === 'low') continue;
+      if (w.kind === 'door' || w.kind === 'low' || w.kind === 'open') continue;
       if (segCross(a, b, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2}) !== null) return false;
     }
     return true;
   }
   // 门洞锥形补判：站近门洞且朝向对准，可瞥见另一侧靠门口的人，但看不穿房间深处
-  function doorGlance(from, to, c, ws) {
+  function doorGlance(from, to, c, ws, mp) {
     const fa = (from.facing || 0) * Math.PI / 180;
+    const furn = mp ? sightOccluders(mp) : [];
     for (const w of ws) {
       if (w.kind !== 'door') continue;
       const D = { x:(w.x1+w.x2)/2, y:(w.y1+w.y2)/2 };
       if (Math.hypot(D.x-from.x, D.y-from.y) > c.doorPeerRange) continue;
       if (angDiff(Math.atan2(D.y-from.y, D.x-from.x), fa) > c.fov * Math.PI / 180) continue;
       if (!segClearSolid(from, D, ws)) continue;
+      if (furn.length && segBlockedByObject(from, D, furn)) continue;
       if (Math.hypot(to.x-D.x, to.y-D.y) > c.doorDepth) continue;
       if (!segClearSolid(D, to, ws)) continue;
+      if (furn.length && segBlockedByObject(D, to, furn)) continue;
       let frosted = false;
       for (const gw of ws) {
         if (gw.kind === 'frosted' && segCross(D, to, {x:gw.x1,y:gw.y1}, {x:gw.x2,y:gw.y2}) !== null) frosted = true;
@@ -299,17 +347,22 @@
     if (angDiff(ang, fa) > c.fov * Math.PI / 180) { base.via = 'fov'; return base; }
     let frosted = false, solid = false;
     for (const w of ws) {
-      if (w.kind === 'door' || w.kind === 'low') continue;
+      if (w.kind === 'door' || w.kind === 'low' || w.kind === 'open') continue;
       const t = segCross(from, to, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
       if (t === null) continue;
       if (w.kind === 'solid') solid = true;
       else frosted = true;
     }
-    if (!solid) return { level: frosted ? 'silhouette' : 'clear', dist:Math.round(dist), via: frosted ? 'frosted' : 'direct' };
-    const glance = doorGlance(from, to, c, ws);
-    if (glance) { glance.dist = Math.round(dist); return glance; }
-    base.via = 'solid';
-    return base;
+    if (solid) {
+      const glance = doorGlance(from, to, c, ws, mp);
+      if (glance) { glance.dist = Math.round(dist); return glance; }
+      base.via = 'solid';
+      return base;
+    }
+    // 高家具物品遮挡（冰箱/衣柜/鞋柜）：低矮家具、吧台半墙不挡视线
+    const obj = segBlockedByObject(from, to, sightOccluders(mp));
+    if (obj) { base.via = 'object'; return base; }
+    return { level: frosted ? 'silhouette' : 'clear', dist:Math.round(dist), via: frosted ? 'frosted' : 'direct' };
   }
   function sightLevel(from, to, cfg, walls) {
     return sightDetail(from, to, cfg, walls).level;
@@ -437,6 +490,8 @@
     for (const w of ws) {
       const t = segCross(from, to, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
       if (t === null) continue;
+      // 敞开的餐厨通口与 0.9m 吧台矮墙不衰减声音
+      if (w.kind === 'open' || w.kind === 'low') continue;
       const add = w.kind === 'solid' ? e.solid : w.kind === 'frosted' ? e.frosted : e.door;
       loss += add;
       if (w.kind === 'solid' || w.kind === 'frosted') base.barriers.push(w.kind === 'solid' ? '实墙' : '磨砂玻璃');
