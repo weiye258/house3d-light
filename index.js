@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.34';
-const MANIFEST_VERSION = '1.34.0';
+const VERSION = '1.35';
+const MANIFEST_VERSION = '1.35.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -303,14 +303,19 @@ function getState(ctx) {
     const lib = P();
     if (lib && lib.remapActorToMap && Array.isArray(st.actors)) {
         const mapId = getMapId(ctx);
+        const mp = lib.getMap ? lib.getMap(mapId) : null;
+        const rev = (mp && mp.layoutRev) ? mp.layoutRev : 1;
+        if (!st.mapRev || typeof st.mapRev !== 'object') st.mapRev = {};
+        const force = st.mapRev[mapId] !== rev; // 地图几何升级过：旧存档坐标全部重算，避免落在墙里
         let moved = 0;
         st.actors = st.actors.map((a, i) => {
-            const pos = lib.remapActorToMap(a, mapId, i);
+            const pos = lib.remapActorToMap(a, mapId, i, force);
             if (!pos.moved) return a;
             moved++;
             return Object.assign({}, a, { room: pos.room, x: pos.x, y: pos.y });
         });
-        if (moved) void saveNow(ctx);
+        if (force) st.mapRev[mapId] = rev;
+        if (moved || force) void saveNow(ctx);
     }
     return st;
 }
@@ -327,14 +332,16 @@ function normActor(a, mapId) {
     const mid = mapId || getMapId(ctxNow());
     const mp = lib && lib.getMap ? lib.getMap(mid) : null;
     const rooms = mp ? mp.rooms : (lib ? lib.ROOMS : ['客厅']);
+    const bb = (lib && lib.mapBounds) ? lib.mapBounds(mp) : [40, 40, 960, 580];
+    const minX = bb[0] + 4, minY = bb[1] + 4, maxX = bb[2] - 4, maxY = bb[3] - 4;
     return {
         id: String(a.id || Math.random().toString(36).slice(2, 8)),
         name: String(a.name || '未命名').trim().slice(0, 40),
         cardId: a.cardId === undefined || a.cardId === null ? '' : String(a.cardId),
         avatar: String(a.avatar || '').slice(0, 300),
         room: rooms.includes(a.room) ? a.room : rooms[0],
-        x: Math.round(Math.max(40, Math.min(960, Number(a.x ?? 240) || 240))),
-        y: Math.round(Math.max(40, Math.min(580, Number(a.y ?? 180) || 180))),
+        x: Math.round(Math.max(minX, Math.min(maxX, Number(a.x ?? (minX+maxX)/2) || (minX+maxX)/2))),
+        y: Math.round(Math.max(minY, Math.min(maxY, Number(a.y ?? (minY+maxY)/2) || (minY+maxY)/2))),
         facing: Math.round(((Number(a.facing ?? 0) || 0) % 360 + 360) % 360),
     };
 }
@@ -345,6 +352,10 @@ function remapStateToMap(state, mapId) {
     if (!state || !Array.isArray(state.actors)) return 0;
     let moved = 0;
     if (lib && lib.remapActorToMap) {
+        const mp = lib.getMap ? lib.getMap(mapId) : null;
+        const rev = (mp && mp.layoutRev) ? mp.layoutRev : 1;
+        if (!state.mapRev || typeof state.mapRev !== 'object') state.mapRev = {};
+        state.mapRev[mapId] = rev;
         state.actors = state.actors.map((a, i) => {
             const pos = lib.remapActorToMap(a, mapId, i);
             if (pos.moved) moved++;

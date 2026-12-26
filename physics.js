@@ -53,70 +53,117 @@
     roomTint: null,
   };
 
-  // 理想公寓 1LDK：按 D:\ai\理想公寓（NTR Master 同居公寓 3D 场景 7.8m×10.2m）俯视简化成 2D 平面
-  // 布局：左下主卧 / 左上卫浴 + 厕所 / 中部横向走廊 / 右半开放式厨房 + 客厅 / 右下入户玄关
+  // 理想公寓 1LDK：从 D:\ai\理想公寓\manifest.json（NTR Master 原始 3D 场景，485 个子网格实例）提取
+  // 世界坐标等比 78px/m 映射（未拉伸）：x_world→x，z_world→y；原始范围 x[-3.92,3.92] z[-5.11,5.10]
+  // 布局：左上厕所/入户口玄关+走廊/右侧独立厨房/左中洗面所+浴室/左下卧室/右下客厅+阳台
   const APARTMENT_MAP = {
     id: 'apartment',
     name: '理想公寓 1LDK',
-    desc: '一室一厅一厨一卫的日式公寓：卧室 / 浴室 / 厕所 / 走廊 / 厨房 / 客厅 / 玄关',
-    rooms: ['客厅', '厨房', '玄关', '走廊', '卧室', '浴室', '厕所'],
+    rich: true,
+    desc: '按 NTR Master 原始 3D 场景（7.84m×10.22m）等比提取的 2.5D 户型：玄关 / 走廊 / 厕所 / 洗面所 / 浴室 / 卧室 / 客厅 / 厨房 / 阳台',
+    rooms: ['客厅', '厨房', '玄关', '走廊', '卧室', '浴室', '厕所', '洗面所', '阳台'],
+    bounds: [194.3, -88.6, 805.8, 707.8],
     roomRects: [
-      ['浴室', 30, 30, 250, 200], ['厕所', 250, 30, 460, 200], ['走廊', 30, 200, 460, 330],
-      ['卧室', 30, 330, 460, 590], ['厨房', 460, 30, 970, 220], ['客厅', 460, 220, 970, 470],
-      ['玄关', 460, 470, 970, 590],
+      ['玄关', 353.4, -88.6, 509.4, 29.2],
+      ['走廊', 353.4, 29.2, 509.4, 154.8],
+      ['厕所', 237.9, -13.7, 353.4, 154.8],
+      ['浴室', 237.9, 233.6, 438.4, 372.4],
+      ['客厅', 492.2, 173.5, 803.4, 576],
+      ['洗面所', 237.9, 154.8, 509.4, 233.6],
+      ['洗面所', 438.4, 233.6, 509.4, 372.4],
+      ['卧室', 237.9, 372.4, 492.2, 701.6],
+      ['厨房', 509.4, -21.5, 803.4, 167.3],
+      ['阳台', 537.5, 576, 803.4, 678.9],
     ],
     walls: [
-      // 外墙（底边留出入户门）
-      {x1:30,y1:30,x2:970,y2:30,kind:'solid'}, {x1:970,y1:30,x2:970,y2:590,kind:'solid'},
-      {x1:970,y1:590,x2:870,y2:590,kind:'solid'}, {x1:870,y1:590,x2:790,y2:590,kind:'door'},
-      {x1:790,y1:590,x2:30,y2:590,kind:'solid'}, {x1:30,y1:590,x2:30,y2:30,kind:'solid'},
-      // 浴室 | 厕所
-      {x1:250,y1:30,x2:250,y2:75,kind:'solid'}, {x1:250,y1:75,x2:250,y2:145,kind:'frosted'},
-      {x1:250,y1:145,x2:250,y2:200,kind:'solid'},
-      // 浴室/厕所 | 走廊（y=200）
-      {x1:30,y1:200,x2:120,y2:200,kind:'solid'}, {x1:120,y1:200,x2:190,y2:200,kind:'door'},
-      {x1:190,y1:200,x2:310,y2:200,kind:'solid'}, {x1:310,y1:200,x2:380,y2:200,kind:'door'},
-      {x1:380,y1:200,x2:460,y2:200,kind:'solid'},
-      // 左半边 | 右半边（x=460）
-      {x1:460,y1:30,x2:460,y2:200,kind:'solid'},
-      {x1:460,y1:200,x2:460,y2:250,kind:'solid'}, {x1:460,y1:250,x2:460,y2:320,kind:'door'},
-      {x1:460,y1:320,x2:460,y2:590,kind:'solid'},
-      // 走廊 | 卧室（y=330）
-      {x1:30,y1:330,x2:200,y2:330,kind:'solid'}, {x1:200,y1:330,x2:270,y2:330,kind:'door'},
-      {x1:270,y1:330,x2:460,y2:330,kind:'solid'},
-      // 厨房 | 客厅（y=220，开放式宽门洞）
-      {x1:460,y1:220,x2:580,y2:220,kind:'solid'}, {x1:580,y1:220,x2:840,y2:220,kind:'door'},
-      {x1:840,y1:220,x2:970,y2:220,kind:'solid'},
-      // 客厅 | 玄关（y=470）
-      {x1:460,y1:470,x2:620,y2:470,kind:'solid'}, {x1:620,y1:470,x2:790,y2:470,kind:'door'},
-      {x1:790,y1:470,x2:970,y2:470,kind:'solid'},
+      // 入户口外墙（顶边留入户门）
+      { x1:353.4, y1:-88.6, x2:411.9, y2:-88.6, kind:'solid' },
+      { x1:411.9, y1:-88.6, x2:484.4, y2:-88.6, kind:'door' },
+      { x1:484.4, y1:-88.6, x2:509.4, y2:-88.6, kind:'solid' },
+      // 厨房后墙（内侧）+ 右侧外墙
+      { x1:509.4, y1:-21.5, x2:803.4, y2:-21.5, kind:'solid' },
+      { x1:803.4, y1:-21.5, x2:803.4, y2:576, kind:'solid' },
+      { x1:803.4, y1:576, x2:803.4, y2:678.9, kind:'low' },
+      // 阳台栏板
+      { x1:537.5, y1:678.9, x2:803.4, y2:678.9, kind:'low' },
+      { x1:537.5, y1:576, x2:537.5, y2:678.9, kind:'low' },
+      // 客厅→阳台：实墙 + 玻璃移门 + 大窗
+      { x1:492.2, y1:576, x2:624, y2:576, kind:'solid' },
+      { x1:624, y1:576, x2:710.6, y2:576, kind:'door' },
+      { x1:710.6, y1:576, x2:793.3, y2:576, kind:'frosted' },
+      { x1:793.3, y1:576, x2:803.4, y2:576, kind:'solid' },
+      // 卧室左外墙 + 南侧窗墙
+      { x1:237.9, y1:-88.6, x2:237.9, y2:372.4, kind:'solid' },
+      { x1:237.9, y1:701.6, x2:298.8, y2:701.6, kind:'solid' },
+      { x1:298.8, y1:701.6, x2:365.9, y2:701.6, kind:'frosted' },
+      { x1:365.9, y1:701.6, x2:492.2, y2:701.6, kind:'solid' },
+      // 卧室隔墙（向客厅的推拉门）
+      { x1:492.2, y1:372.4, x2:492.2, y2:520.6, kind:'solid' },
+      { x1:492.2, y1:520.6, x2:492.2, y2:600.9, kind:'door' },
+      { x1:492.2, y1:600.9, x2:492.2, y2:701.6, kind:'solid' },
+      // 卧室北墙 / 浴室南墙
+      { x1:237.9, y1:372.4, x2:509.4, y2:372.4, kind:'solid' },
+      // 厕所北墙 + 厕所/走廊→洗面所隔墙（滑门开口）
+      { x1:237.9, y1:-13.7, x2:353.4, y2:-13.7, kind:'solid' },
+      { x1:237.9, y1:154.8, x2:362.7, y2:154.8, kind:'solid' },
+      { x1:362.7, y1:154.8, x2:441.5, y2:154.8, kind:'door' },
+      { x1:441.5, y1:154.8, x2:509.4, y2:154.8, kind:'solid' },
+      // 走廊 | 厕所隔墙（厕所门）
+      { x1:353.4, y1:-88.6, x2:353.4, y2:29.2, kind:'solid' },
+      { x1:353.4, y1:29.2, x2:353.4, y2:97.1, kind:'door' },
+      { x1:353.4, y1:97.1, x2:353.4, y2:154.8, kind:'solid' },
+      // 浴室北墙（玻璃门）+ 浴室右墙
+      { x1:237.9, y1:233.6, x2:364.3, y2:233.6, kind:'solid' },
+      { x1:364.3, y1:233.6, x2:432.1, y2:233.6, kind:'door' },
+      { x1:432.1, y1:233.6, x2:438.4, y2:233.6, kind:'solid' },
+      { x1:438.4, y1:233.6, x2:438.4, y2:372.4, kind:'solid' },
+      // 厨房 | 客厅实墙
+      { x1:509.4, y1:167.3, x2:803.4, y2:167.3, kind:'solid' },
+      // 玄关/走廊 | 厨房/客厅隔墙（厨房门、客厅推拉门）
+      { x1:509.4, y1:-88.6, x2:509.4, y2:-12.9, kind:'solid' },
+      { x1:509.4, y1:-12.9, x2:509.4, y2:67.4, kind:'door' },
+      { x1:509.4, y1:67.4, x2:509.4, y2:239.8, kind:'solid' },
+      { x1:509.4, y1:239.8, x2:509.4, y2:356.8, kind:'door' },
+      { x1:509.4, y1:356.8, x2:509.4, y2:372.4, kind:'solid' },
+    ],
+    blocks: [
+      { x1:237.9, y1:-88.6, x2:353.4, y2:-13.7 },
+      { x1:509.4, y1:-88.6, x2:803.4, y2:-21.5 },
+      { x1:492.2, y1:576, x2:537.5, y2:701.6 },
+    ],
+    roomLabels: [
+      { name:'玄关', x:437.6, y:-48.8 }, { name:'走廊', x:429.8, y:91.6 },
+      { name:'厕所', x:297.2, y:111.1 }, { name:'洗面所', x:379.1, y:196.9 },
+      { name:'浴室', x:389.3, y:298.3 }, { name:'卧室', x:410.3, y:407.5 },
+      { name:'客厅', x:589.7, y:352.9 }, { name:'厨房', x:597.5, y:60.4 },
+      { name:'阳台', x:671.6, y:629.8 },
     ],
     furniture: [
-      { name:'浴缸',   room:'浴室', x1:45,  y1:45,  x2:175, y2:115 },
-      { name:'洗手台', room:'浴室', x1:45,  y1:140, x2:150, y2:188 },
-      { name:'洗衣机', room:'浴室', x1:180, y1:45,  x2:238, y2:120 },
-      { name:'马桶',   room:'厕所', x1:270, y1:55,  x2:330, y2:130 },
-      { name:'收纳柜', room:'厕所', x1:380, y1:45,  x2:448, y2:100 },
-      { name:'衣柜',   room:'走廊', x1:45,  y1:215, x2:170, y2:285 },
-      { name:'床',     room:'卧室', x1:55,  y1:360, x2:230, y2:520 },
-      { name:'床头柜', room:'卧室', x1:240, y1:360, x2:285, y2:410 },
-      { name:'书桌',   room:'卧室', x1:300, y1:355, x2:430, y2:410 },
-      { name:'书架',   room:'卧室', x1:300, y1:470, x2:430, y2:565 },
-      { name:'料理台', room:'厨房', x1:500, y1:45,  x2:880, y2:98 },
-      { name:'冰箱',   room:'厨房', x1:900, y1:45,  x2:958, y2:135 },
-      { name:'餐桌',   room:'厨房', x1:560, y1:140, x2:760, y2:198 },
-      { name:'沙发',   room:'客厅', x1:540, y1:400, x2:830, y2:460 },
-      { name:'茶几',   room:'客厅', x1:620, y1:320, x2:760, y2:370 },
-      { name:'电视柜', room:'客厅', x1:590, y1:232, x2:820, y2:264 },
-      { name:'鞋柜',   room:'玄关', x1:480, y1:505, x2:600, y2:570 },
+      { name:'床', room:'卧室', kind:'bed', x1:241.1, y1:377.1, x2:351, y2:608.7, h:13 },
+      { name:'衣柜', room:'卧室', kind:'wardrobe', x1:194.3, y1:374.7, x2:236.4, y2:701.6, h:36 },
+      { name:'单人沙发', room:'卧室', kind:'sofa', x1:414.2, y1:628.2, x2:478.9, y2:694.5, h:12 },
+      { name:'矮柜', room:'卧室', kind:'shelf', x1:260.6, y1:682.1, x2:399.4, y2:700.8, h:11 },
+      { name:'马桶', room:'厕所', kind:'toilet', x1:291, y1:1.1, x2:333.9, y2:69, h:14 },
+      { name:'鞋柜', room:'玄关', kind:'shelf', x1:360.4, y1:-66, x2:395.5, y2:-2, h:32 },
+      { name:'洗衣机', room:'洗面所', kind:'washer', x1:248.8, y1:168.8, x2:305.8, y2:225.8, h:17 },
+      { name:'洗面台', room:'洗面所', kind:'vanity', x1:444.6, y1:163.4, x2:500.8, y2:230.4, h:15 },
+      { name:'浴缸', room:'浴室', kind:'tub', x1:260.6, y1:234.3, x2:342.4, y2:365.4, h:11 },
+      { name:'料理台', room:'厨房', kind:'counter', x1:656.8, y1:106.4, x2:801.9, y2:160.2, h:16 },
+      { name:'冰箱', room:'厨房', kind:'fridge', x1:737.9, y1:-21.5, x2:799.5, y2:24.5, h:30 },
+      { name:'吧台', room:'客厅', kind:'table', x1:634.2, y1:156.3, x2:761.3, y2:187.5, h:16 },
+      { name:'电脑桌', room:'客厅', kind:'desk', x1:745.7, y1:198.5, x2:799.5, y2:319.4, h:13 },
+      { name:'显示器', room:'客厅', kind:'screen', x1:788.6, y1:212.5, x2:798, y2:302.2, h:20, label:false },
+      { name:'电脑椅', room:'客厅', kind:'chair', x1:705.9, y1:242.1, x2:761.3, y2:286.6, h:18 },
+      { name:'沙发', room:'客厅', kind:'sofa', x1:720.8, y1:394.2, x2:797.2, y2:551.8, h:15 },
+      { name:'茶几', room:'客厅', kind:'table', x1:630.3, y1:424.7, x2:675.5, y2:516.7, h:8 },
     ],
-    floor: '#f7f4ee',
+    floor: '#e7dfd0',
+    layoutRev: 2,
     roomTint: {
-      '卧室': '#f3ead9', '客厅': '#f8f2e6', '厨房': '#eef0e6', '浴室': '#e6f1f4',
-      '厕所': '#e9f0f2', '走廊': '#f0ece2', '玄关': '#ece7dd',
+      '客厅': '#ead9bd', '厨房': '#e2e5dd', '玄关': '#e5e0d6', '走廊': '#e7d6ba',
+      '卧室': '#ecdcbf', '浴室': '#d6e5e8', '厕所': '#dbe6e8', '洗面所': '#dfe5e1', '阳台': '#d1cfc8',
     },
   };
-
   function withDoors(m) {
     m.doors = m.walls.filter(w => w.kind === 'door').map(w => ({
       x1:w.x1, y1:w.y1, x2:w.x2, y2:w.y2,
@@ -139,6 +186,20 @@
   function mapOf(cfg) {
     if (typeof cfg === 'string') return getMap(cfg);
     return getMap(cfg && cfg.mapId);
+  }
+  // 地图边界（不同地图可用自己的坐标系，不再假设都是 30..970 × 30..590）
+  function mapBounds(mp) {
+    if (mp && Array.isArray(mp.bounds) && mp.bounds.length === 4) return mp.bounds.map(Number);
+    const rs = (mp && mp.roomRects) || ROOM_RECTS;
+    if (Array.isArray(rs) && rs.length) {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (const r of rs) {
+        x1 = Math.min(x1, r[1]); y1 = Math.min(y1, r[2]);
+        x2 = Math.max(x2, r[3]); y2 = Math.max(y2, r[4]);
+      }
+      return [x1, y1, x2, y2];
+    }
+    return [30, 30, 970, 590];
   }
 
   // 兼容旧引用：模块级常量默认等于 house 地图
@@ -191,7 +252,7 @@
     const end = { x:ox + dx*maxDist, y:oy + dy*maxDist };
     let best = { d:maxDist, kind:'none' };
     for (const w of ws) {
-      if (w.kind === 'door') continue;
+      if (w.kind === 'door' || w.kind === 'low') continue;
       const t = segCross({x:ox,y:oy}, end, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
       if (t !== null && t*maxDist < best.d) best = { d:t*maxDist, kind:w.kind };
     }
@@ -202,7 +263,7 @@
   }
   function segClearSolid(a, b, ws) {
     for (const w of ws) {
-      if (w.kind === 'door') continue;
+      if (w.kind === 'door' || w.kind === 'low') continue;
       if (segCross(a, b, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2}) !== null) return false;
     }
     return true;
@@ -238,7 +299,7 @@
     if (angDiff(ang, fa) > c.fov * Math.PI / 180) { base.via = 'fov'; return base; }
     let frosted = false, solid = false;
     for (const w of ws) {
-      if (w.kind === 'door') continue;
+      if (w.kind === 'door' || w.kind === 'low') continue;
       const t = segCross(from, to, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
       if (t === null) continue;
       if (w.kind === 'solid') solid = true;
@@ -378,7 +439,7 @@
       if (t === null) continue;
       const add = w.kind === 'solid' ? e.solid : w.kind === 'frosted' ? e.frosted : e.door;
       loss += add;
-      if (w.kind !== 'door') base.barriers.push(w.kind === 'solid' ? '实墙' : '磨砂玻璃');
+      if (w.kind === 'solid' || w.kind === 'frosted') base.barriers.push(w.kind === 'solid' ? '实墙' : '磨砂玻璃');
     }
     const score = e.volume - loss;
     const floor = c.hearFloor !== undefined ? c.hearFloor : DEFAULT_CFG.hearFloor;
@@ -543,7 +604,7 @@
   }
 
   // 把角色适配到指定地图：房间已存在且坐标就在该房间内则不动；否则落到该房间（或客厅）的安全站位
-  function remapActorToMap(actor, mapId, index) {
+  function remapActorToMap(actor, mapId, index, force) {
     const mp = getMap(mapId);
     const a = actor || {};
     const oldRoom = String(a.room || '');
@@ -551,9 +612,10 @@
     const fallback = rooms.includes('客厅') ? '客厅' : rooms[0];
     const target = rooms.includes(oldRoom) ? oldRoom : fallback;
     const x = Number(a.x), y = Number(a.y);
+    const bb = mapBounds(mp);
     const posOk = Number.isFinite(x) && Number.isFinite(y) && roomAt(x, y, mp.roomRects) === target
-      && x >= 40 && x <= 960 && y >= 40 && y <= 580;
-    if (posOk) return { room: target, x: Math.round(x), y: Math.round(y), moved: false };
+      && x >= bb[0] - 6 && x <= bb[2] + 6 && y >= bb[1] - 6 && y <= bb[3] + 6;
+    if (!force && posOk) return { room: target, x: Math.round(x), y: Math.round(y), moved: false };
     const spot = suggestSpot(mp.id, target, index || 0);
     return { room: spot.room, x: spot.x, y: spot.y, moved: true };
   }
@@ -582,7 +644,7 @@
 
   const API = {
     ROOMS, ROOM_RECTS, WALLS, DOORS, FURNITURE, DEFAULT_CFG, DEFAULT_RULES,
-    MAPS, MAP_LIST, DEFAULT_MAP, getMap, mapOf, suggestSpot, remapActorToMap,
+    MAPS, MAP_LIST, DEFAULT_MAP, getMap, mapOf, mapBounds, suggestSpot, remapActorToMap,
     segCross, roomAt, castRay, sightLevel, sightDetail, nearestFurniture, visibleFurniture, visualFor,
     hearLevel, hearDetail, parseTags, stripTags, stripMoveTags, parseMoveIntent: stripMoveTags,
     planMove, fragmentText, perceptionFor, buildProtocol,
