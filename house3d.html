@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>理想公寓 · 3D 简易版</title>
+<style>
+  :root { --bg:#141821; --panel:rgba(18,22,30,.78); --line:rgba(255,255,255,.14); --ink:#eef3fa; --muted:#a9b6c8; --accent:#7fb4ff; --accent2:#f0b56b; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:radial-gradient(ellipse at 50% 38%,#2b3240 0%,#191d26 48%,#0e1117 100%); color:var(--ink); font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  #stage { position:fixed; inset:0; }
+  #stage canvas { display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
+  body.mode-fps #stage canvas { cursor:crosshair; }
+  #hud { position:fixed; left:14px; top:12px; z-index:20; display:flex; flex-direction:column; gap:8px; max-width:min(92vw,560px); pointer-events:none; }
+  .title-row { display:flex; align-items:center; gap:9px; padding:8px 12px; border-radius:12px; background:var(--panel); border:1px solid var(--line); backdrop-filter:blur(10px); pointer-events:auto; }
+  .title-row b { font-size:13.5px; letter-spacing:.3px; }
+  .title-row .sub { font-size:11px; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; background:#f0b56b; box-shadow:0 0 10px #f0b56b; flex:none; }
+  .dot.ok { background:#7fe3a1; box-shadow:0 0 10px #7fe3a1; }
+  .dot.err { background:#ff7f7f; box-shadow:0 0 10px #ff7f7f; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:6px; pointer-events:auto; }
+  .toolbar button { border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:9px; padding:7px 11px; font-size:12px; cursor:pointer; backdrop-filter:blur(10px); font-family:inherit; line-height:1.2; }
+  .toolbar button:hover { border-color:rgba(127,180,255,.6); }
+  .toolbar button.on { background:rgba(127,180,255,.28); border-color:rgba(127,180,255,.75); color:#fff; }
+  #help { position:fixed; left:14px; bottom:12px; z-index:20; padding:7px 11px; border-radius:10px; background:var(--panel); border:1px solid var(--line); font-size:11.5px; color:var(--muted); backdrop-filter:blur(10px); max-width:min(88vw,560px); line-height:1.5; pointer-events:none; }
+  #help b { color:var(--ink); font-weight:600; }
+  #loading { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:radial-gradient(ellipse at 50% 42%,#252c38,#101319 75%); transition:opacity .45s ease; }
+  #loading.hide { opacity:0; pointer-events:none; }
+  #loading .ring { width:44px; height:44px; border-radius:50%; border:3px solid rgba(255,255,255,.14); border-top-color:var(--accent); animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #loading .lt { font-size:15px; font-weight:600; letter-spacing:.5px; }
+  #loading .ls { font-size:12px; color:var(--muted); }
+  #loading .bar { width:min(64vw,300px); height:6px; border-radius:99px; background:rgba(255,255,255,.1); overflow:hidden; }
+  #loading .bar i { display:block; width:0%; height:100%; background:linear-gradient(90deg,#6ea8ff,#f0b56b); transition:width .2s ease; }
+  #loading .err { color:#ffb4b4; font-size:12px; max-width:80vw; text-align:center; line-height:1.6; display:none; }
+  #crosshair { position:fixed; left:50%; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; z-index:15; pointer-events:none; opacity:0; transition:opacity .2s; }
+  #crosshair:before, #crosshair:after { content:""; position:absolute; background:rgba(255,255,255,.85); box-shadow:0 0 3px rgba(0,0,0,.7); }
+  #crosshair:before { left:7px; top:0; width:2px; height:16px; }
+  #crosshair:after { top:7px; left:0; width:16px; height:2px; }
+  body.mode-fps #crosshair { opacity:.85; }
+  #pad { position:fixed; right:18px; bottom:18px; z-index:25; display:none; grid-template-columns:repeat(3,46px); grid-template-rows:repeat(3,46px); gap:6px; user-select:none; -webkit-user-select:none; touch-action:none; }
+  body.mode-fps #pad { display:grid; }
+  #pad button { border:1px solid rgba(255,255,255,.22); background:rgba(24,30,42,.72); color:#eef3fa; border-radius:11px; font-size:17px; line-height:1; touch-action:none; backdrop-filter:blur(8px); font-family:inherit; padding:0; }
+  #pad button:active { background:rgba(127,180,255,.42); }
+  #pad .u { grid-area:1/2; } #pad .l { grid-area:2/1; } #pad .d { grid-area:3/2; } #pad .r { grid-area:2/3; }
+  #pad .c { grid-area:2/2; display:flex; align-items:center; justify-content:center; font-size:9px; color:var(--muted); pointer-events:none; }
+  #toast { position:fixed; left:50%; top:14%; transform:translateX(-50%); z-index:40; padding:8px 14px; border-radius:10px; background:rgba(16,20,28,.86); border:1px solid var(--line); font-size:12.5px; color:var(--ink); opacity:0; pointer-events:none; transition:opacity .25s; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
+  #toast.show { opacity:1; }
+  @media (max-width:600px) {
+    #hud { left:8px; top:8px; gap:6px; }
+    .title-row { padding:7px 10px; }
+    .toolbar button { padding:7px 9px; font-size:11.5px; }
+    #help { left:8px; bottom:8px; font-size:10.5px; padding:6px 9px; max-width:calc(100vw - 170px); }
+    #pad { right:10px; bottom:10px; grid-template-columns:repeat(3,42px); grid-template-rows:repeat(3,42px); }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="hud">
+  <div class="title-row">
+    <span class="dot" id="status-dot"></span>
+    <b>理想公寓 · 3D 简易版</b>
+    <span class="sub" id="status-text">加载场景中…</span>
+  </div>
+  <div class="toolbar">
+    <button type="button" id="btn-orbit" class="on">斜视浏览</button>
+    <button type="button" id="btn-top">俯视</button>
+    <button type="button" id="btn-reset">重置视角</button>
+    <button type="button" id="btn-fps">第一人称漫游</button>
+  </div>
+</div>
+
+<div id="help">加载中…</div>
+<div id="crosshair"></div>
+<div id="pad" aria-label="漫游方向键">
+  <button type="button" class="u" data-dir="up">↑</button>
+  <button type="button" class="l" data-dir="left">←</button>
+  <div class="c">移动</div>
+  <button type="button" class="r" data-dir="right">→</button>
+  <button type="button" class="d" data-dir="down">↓</button>
+</div>
+<div id="toast"></div>
+
+<div id="loading">
+  <div class="ring"></div>
+  <div class="lt">正在加载理想公寓 3D 场景</div>
+  <div class="bar"><i id="load-bar"></i></div>
+  <div class="ls" id="load-pct">0% · 本地资源，无外部 CDN</div>
+  <div class="err" id="load-err"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
+
+const $ = (id) => document.getElementById(id);
+const IS_COARSE = matchMedia('(pointer: coarse)').matches;
+const EYE_HEIGHT = 1.5;
+const BODY_RADIUS = 0.17;
+const MOVE_SPEED = 2.15;
+const RUN_SPEED = 3.7;
+const LOOK_SENS = 0.0024;
+const PITCH_LIMIT = 1.18;
+const NAV = { minX: -3.72, maxX: 3.72, minZ: -4.88, maxZ: 4.88 };
+const SPAWN = { x: -1.19, z: 3.37, yaw: -0.34, pitch: 0 };
+
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1.5 : 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.16;
+renderer.shadowMap.enabled = !IS_COARSE;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.background = null;
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.06, 80);
+camera.rotation.order = 'YXZ';
+
+/* ---------- 灯光 ---------- */
+const hemi = new THREE.HemisphereLight(0xfff5e8, 0x3b4354, 1.45);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.1);
+sun.position.set(3.6, 6.5, 4.2);
+if (renderer.shadowMap.enabled) {
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -6; sun.shadow.camera.right = 6;
+  sun.shadow.camera.top = 6; sun.shadow.camera.bottom = -6;
+  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 22;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.02;
+}
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbcd6ff, 0.55);
+fill.position.set(-4, 4.5, -3);
+scene.add(fill);
+const warm = new THREE.PointLight(0xffd9a0, 5.5, 6.5, 2);
+warm.position.set(0.2, 2.2, 0.4);
+scene.add(warm);
+
+/* ---------- 状态 ---------- */
+let loaded = false;
+let mode = 'orbit';
+let colliders = [];
+const shellNodes = [];
+const orbit = { theta: 0.62, phi: 1.02, radius: 14.6, minR: 4.2, maxR: 22, target: new THREE.Vector3(0, 0.5, 0) };
+const fp = { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw, pitch: SPAWN.pitch };
+const keys = new Set();
+const padKeys = new Set();
+let pointerLocked = false;
+let dragging = false;
+let dragMoved = 0;
+let lastX = 0, lastY = 0;
+const activePointers = new Map();
+let pinchDist = 0;
+let toastTimer = 0;
+
+function toast(msg, ms = 1800) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+function setStatus(text, cls) {
+  $('status-text').textContent = text;
+  const dot = $('status-dot');
+  dot.classList.toggle('ok', cls === 'ok');
+  dot.classList.toggle('err', cls === 'err');
+}
+
+/* ---------- 相机 ---------- */
+function applyOrbit() {
+  const sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+  const r = orbit.radius;
+  camera.fov = 52;
+  camera.updateProjectionMatrix();
+  camera.position.set(
+    orbit.target.x + r * sp * Math.sin(orbit.theta),
+    orbit.target.y + r * cp,
+    orbit.target.z + r * sp * Math.cos(orbit.theta)
+  );
+  camera.lookAt(orbit.target);
+}
+function applyFpCamera() {
+  camera.fov = 70;
+  camera.updateProjectionMatrix();
+  camera.position.set(fp.x, EYE_HEIGHT, fp.z);
+  camera.rotation.set(fp.pitch, fp.yaw, 0, 'YXZ');
+}
+function setMode(next) {
+  if (mode === next) return;
+  mode = next;
+  document.body.classList.toggle('mode-fps', mode === 'fps');
+  // 全景浏览隐藏屋顶/外墙；第一人称漫游恢复天花板与外窗，避免看到“露天”场景
+  for (const s of shellNodes) s.visible = (mode === 'fps');
+  $('btn-orbit').classList.toggle('on', mode === 'orbit');
+  $('btn-top').classList.toggle('on', false);
+  $('btn-fps').classList.toggle('on', mode === 'fps');
+  if (mode === 'fps') {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    applyFpCamera();
+    updateHelp();
+    toast(IS_COARSE ? '拖动画面转头 · 右下角方向键移动' : '点击画面锁定鼠标 · WASD 移动 · Shift 加速 · Esc 退出', 3200);
+  } else {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    applyOrbit();
+    updateHelp();
+  }
+}
+function updateHelp() {
+  const h = $('help');
+  if (mode === 'fps') {
+    h.innerHTML = IS_COARSE
+      ? '<b>漫游：</b>拖动画面转头 · 右下角方向键移动 · 点「斜视浏览」返回全景'
+      : '<b>漫游：</b>点击画面锁定鼠标转头 · <b>WASD / 方向键</b> 移动 · <b>Shift</b> 加速 · <b>Esc</b> 释放鼠标 · 点「斜视浏览」返回全景';
+  } else {
+    h.innerHTML = IS_COARSE
+      ? '<b>浏览：</b>单指拖动旋转 · 双指捏合缩放 · 点「第一人称漫游」走进房间'
+      : '<b>浏览：</b>左键拖动旋转 · 滚轮缩放 · 右键拖动平移 · 点「第一人称漫游」走进房间';
+  }
+}
+
+/* ---------- 加载场景 ---------- */
+const manager = new THREE.LoadingManager();
+manager.onProgress = (url, loadedCount, totalCount) => {
+  const pct = totalCount ? Math.round(loadedCount / totalCount * 100) : 0;
+  $('load-bar').style.width = Math.max(6, pct) + '%';
+  $('load-pct').textContent = `${pct}% · 本地资源，无外部 CDN`;
+};
+manager.onLoad = () => { $('load-bar').style.width = '100%'; };
+manager.onError = (url) => {
+  const e = $('load-err');
+  e.style.display = 'block';
+  e.textContent = '资源加载失败：' + String(url).split('/').slice(-2).join('/');
+  setStatus('资源加载失败', 'err');
+};
+
+function setupMaterials(root) {
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const ex = o.userData || {};
+    const isShell = !!(ex.shell || /_shell$/i.test(o.name || ''));
+    if (isShell) {
+      shellNodes.push(o);
+      o.visible = false;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      return;
+    }
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.side = THREE.DoubleSide;
+      if (typeof m.roughness === 'number') m.roughness = ex.transparent ? 0.18 : 0.84;
+      if (typeof m.metalness === 'number') m.metalness = ex.transparent ? 0.08 : 0.02;
+      if (ex.transparent || m.transparent) {
+        m.transparent = true;
+        m.opacity = ex.opacity ?? (m.opacity < 1 ? m.opacity : 0.42);
+        m.depthWrite = false;
+      }
+      if (ex.emissive) { m.emissive = new THREE.Color(ex.emissive); m.emissiveIntensity = 0.35; }
+      if (ex.cutout && !m.alphaTest) m.alphaTest = 0.45;
+      if (m.map) {
+        m.map.colorSpace = THREE.SRGBColorSpace;
+        m.map.anisotropy = maxAniso;
+        m.map.needsUpdate = true;
+      }
+      m.needsUpdate = true;
+    }
+    o.castShadow = renderer.shadowMap.enabled && !ex.floor && !ex.transparent;
+    o.receiveShadow = true;
+  });
+}
+
+async function loadManifest() {
+  try {
+    const res = await fetch('./vendor/apartment/manifest.json');
+    if (!res.ok) throw new Error('manifest ' + res.status);
+    const man = await res.json();
+    const list = [];
+    for (const inst of (man.instances || [])) {
+      if (!inst.obstacle || !inst.bmin || !inst.bmax) continue;
+      const [x0, y0, z0] = inst.bmin;
+      const [x1, y1, z1] = inst.bmax;
+      if (y1 <= 0.25 || y0 >= 1.55) continue;
+      if (Math.max(x1 - x0, z1 - z0) <= 0.1) continue;
+      list.push({ x0, x1, z0, z1 });
+    }
+    colliders = list;
+  } catch (err) {
+    console.warn('[house3d] manifest/colliders unavailable:', err);
+    colliders = [];
+  }
+}
+
+async function loadScene() {
+  try {
+    const [gltf] = await Promise.all([
+      new GLTFLoader(manager).loadAsync('./vendor/apartment/scene.glb'),
+      loadManifest()
+    ]);
+    const root = gltf.scene;
+    setupMaterials(root);
+    scene.add(root);
+    loaded = true;
+    applyOrbit();
+    $('loading').classList.add('hide');
+    setStatus(`已加载 · ${Math.round(performance.now())} ms · ${colliders.length} 个碰撞盒`, 'ok');
+    updateHelp();
+    toast('3D 场景就绪：拖动旋转，点「第一人称漫游」可走进去', 2600);
+  } catch (err) {
+    console.error('[house3d] load failed', err);
+    $('loading').classList.remove('hide');
+    $('loading').querySelector('.ring').style.display = 'none';
+    $('load-err').style.display = 'block';
+    $('load-err').textContent = '3D 场景加载失败：' + (err && err.message ? err.message : err);
+    setStatus('加载失败', 'err');
+  }
+}
+
+/* ---------- 碰撞 ---------- */
+function canStand(x, z) {
+  if (x < NAV.minX + BODY_RADIUS || x > NAV.maxX - BODY_RADIUS) return false;
+  if (z < NAV.minZ + BODY_RADIUS || z > NAV.maxZ - BODY_RADIUS) return false;
+  const r = BODY_RADIUS;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return false;
+  }
+  return true;
+}
+function moveFp(dx, dz) {
+  if (dx) {
+    const nx = fp.x + dx;
+    if (canStand(nx, fp.z)) fp.x = nx;
+  }
+  if (dz) {
+    const nz = fp.z + dz;
+    if (canStand(fp.x, nz)) fp.z = nz;
+  }
+}
+
+function updateFps(dt) {
+  const k = (code) => keys.has(code) || padKeys.has(code);
+  let f = 0, s = 0;
+  if (k('KeyW') || k('ArrowUp') || k('pad-up')) f += 1;
+  if (k('KeyS') || k('ArrowDown') || k('pad-down')) f -= 1;
+  if (k('KeyD') || k('ArrowRight') || k('pad-right')) s += 1;
+  if (k('KeyA') || k('ArrowLeft') || k('pad-left')) s -= 1;
+  if (f || s) {
+    const len = Math.hypot(f, s) || 1;
+    f /= len; s /= len;
+    const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const sp = (running ? RUN_SPEED : MOVE_SPEED) * dt;
+    const fx = -Math.sin(fp.yaw), fz = -Math.cos(fp.yaw);
+    const rx = Math.cos(fp.yaw), rz = -Math.sin(fp.yaw);
+    moveFp((fx * f + rx * s) * sp, (fz * f + rz * s) * sp);
+  }
+  applyFpCamera();
+}
+
+/* ---------- 指针 / 触摸交互 ---------- */
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!loaded) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (mode === 'orbit') {
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()];
+      pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      dragging = false;
+      return;
+    }
+    if (e.button === 2) {
+      dragging = 'pan';
+    } else if (e.button === 0 || e.pointerType === 'touch') {
+      dragging = 'rotate';
+    }
+    dragMoved = 0;
+    lastX = e.clientX; lastY = e.clientY;
+  } else {
+    // FPS：桌面点击锁定鼠标；触摸直接拖动转头
+    if (e.pointerType === 'mouse' && e.button === 0 && canvas.requestPointerLock && !IS_COARSE) {
+      if (document.pointerLockElement !== canvas) {
+        try {
+          const p = canvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+    }
+    dragging = 'look';
+    dragMoved = 0;
+    lastX = e.clientX; lastY = e.clientY;
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!loaded) return;
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (mode === 'orbit') {
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchDist > 0 && d > 0) {
+        orbit.radius = Math.max(orbit.minR, Math.min(orbit.maxR, orbit.radius * (pinchDist / d)));
+      }
+      pinchDist = d;
+      return;
+    }
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    dragMoved += Math.abs(dx) + Math.abs(dy);
+    if (dragging === 'pan') {
+      const panSpeed = orbit.radius * 0.0016;
+      const rx = Math.cos(orbit.theta), rz = -Math.sin(orbit.theta);
+      orbit.target.x -= (rx * dx - Math.sin(orbit.theta) * dy) * panSpeed;
+      orbit.target.z -= (rz * dx - Math.cos(orbit.theta) * dy) * panSpeed;
+      orbit.target.x = Math.max(-3.2, Math.min(3.2, orbit.target.x));
+      orbit.target.z = Math.max(-4.2, Math.min(4.2, orbit.target.z));
+      orbit.target.y = Math.max(0.3, Math.min(1.7, orbit.target.y));
+    } else {
+      orbit.theta -= dx * 0.0062;
+      orbit.phi = Math.max(0.16, Math.min(1.47, orbit.phi - dy * 0.0052));
+    }
+    applyOrbit();
+  } else if (mode === 'fps') {
+    if (document.pointerLockElement === canvas) {
+      fp.yaw -= e.movementX * LOOK_SENS;
+      fp.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, fp.pitch - e.movementY * LOOK_SENS));
+      applyFpCamera();
+    } else if (dragging === 'look') {
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      dragMoved += Math.abs(dx) + Math.abs(dy);
+      fp.yaw -= dx * (IS_COARSE ? 0.0042 : 0.0032);
+      fp.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, fp.pitch - dy * (IS_COARSE ? 0.0038 : 0.003)));
+      applyFpCamera();
+    }
+  }
+});
+
+function endPointer(e) {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) pinchDist = 0;
+  if (activePointers.size === 0) dragging = false;
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', (e) => { activePointers.delete(e.pointerId); if (activePointers.size === 0) dragging = false; });
+
+canvas.addEventListener('wheel', (e) => {
+  if (!loaded || mode !== 'orbit') return;
+  e.preventDefault();
+  const factor = Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0012);
+  orbit.radius = Math.max(orbit.minR, Math.min(orbit.maxR, orbit.radius * factor));
+  applyOrbit();
+}, { passive: false });
+
+document.addEventListener('pointerlockerror', () => { /* 浏览器拒绝锁定时仍可用拖拽转头 */ });
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === canvas;
+  if (pointerLocked) {
+    toast('鼠标已锁定 · Esc 释放', 1400);
+  } else if (mode === 'fps') {
+    dragging = false;
+  }
+});
+
+/* ---------- 键盘 ---------- */
+const MOVE_KEYS = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);
+window.addEventListener('keydown', (e) => {
+  if (MOVE_KEYS.has(e.code)) {
+    if (mode === 'fps') { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); }
+    return;
+  }
+  if (e.code === 'KeyF' && loaded) setMode(mode === 'fps' ? 'orbit' : 'fps');
+  if (e.code === 'Escape' && mode === 'fps' && !pointerLocked) { /* 保留：Esc 只释放鼠标 */ }
+});
+window.addEventListener('keyup', (e) => { keys.delete(e.code); });
+window.addEventListener('blur', () => { keys.clear(); padKeys.clear(); dragging = false; });
+
+/* ---------- D-pad ---------- */
+document.querySelectorAll('#pad button[data-dir]').forEach((btn) => {
+  const dir = btn.dataset.dir;
+  const on = (e) => { e.preventDefault(); padKeys.add('pad-' + dir); try { btn.setPointerCapture(e.pointerId); } catch (_) {} };
+  const off = (e) => { e.preventDefault(); padKeys.delete('pad-' + dir); try { btn.releasePointerCapture(e.pointerId); } catch (_) {} };
+  btn.addEventListener('pointerdown', on);
+  btn.addEventListener('pointerup', off);
+  btn.addEventListener('pointercancel', off);
+  btn.addEventListener('lostpointercapture', off);
+});
+
+/* ---------- 按钮 ---------- */
+$('btn-orbit').addEventListener('click', () => {
+  if (mode === 'fps') setMode('orbit');
+  orbit.theta = 0.62; orbit.phi = 1.02; orbit.radius = 14.6; orbit.target.set(0, 0.5, 0);
+  applyOrbit();
+  $('btn-orbit').classList.add('on'); $('btn-top').classList.remove('on');
+});
+$('btn-top').addEventListener('click', () => {
+  if (mode === 'fps') setMode('orbit');
+  orbit.theta = 0; orbit.phi = 0.18; orbit.radius = 15.2; orbit.target.set(0, 0.4, 0);
+  applyOrbit();
+  $('btn-orbit').classList.remove('on'); $('btn-top').classList.add('on');
+  toast('俯视：整个 1LDK 户型尽收眼底');
+});
+$('btn-reset').addEventListener('click', () => {
+  if (mode === 'fps') {
+    fp.x = SPAWN.x; fp.z = SPAWN.z; fp.yaw = SPAWN.yaw; fp.pitch = SPAWN.pitch;
+    applyFpCamera();
+    toast('已回到入户出生点');
+  } else {
+    orbit.theta = 0.62; orbit.phi = 1.02; orbit.radius = 14.6; orbit.target.set(0, 0.5, 0);
+    applyOrbit();
+    toast('视角已重置');
+  }
+});
+$('btn-fps').addEventListener('click', () => {
+  if (!loaded) return;
+  if (mode === 'fps') { setMode('orbit'); return; }
+  setMode('fps');
+});
+
+/* ---------- 尺寸变化 ---------- */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ---------- 渲染循环 ---------- */
+const clock = new THREE.Clock();
+let debugTick = 0;
+function tick() {
+  const dt = Math.min(0.05, clock.getDelta());
+  if (loaded) {
+    if (mode === 'fps') updateFps(dt);
+    renderer.render(scene, camera);
+    if ((++debugTick % 12) === 0) {
+      document.body.dataset.h3d = JSON.stringify({ mode, fp: { x: +fp.x.toFixed(3), z: +fp.z.toFixed(3), yaw: +fp.yaw.toFixed(3) }, orbit: { theta: +orbit.theta.toFixed(3), phi: +orbit.phi.toFixed(3), radius: +orbit.radius.toFixed(2) }, keys: [...keys], pad: [...padKeys], locked: document.pointerLockElement === canvas, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ---------- 调试信息 ---------- */
+window.__house3d = {
+  get state() {
+    return {
+      loaded, mode, isCoarse: IS_COARSE,
+      colliders: colliders.length,
+      orbit: { theta: orbit.theta, phi: orbit.phi, radius: orbit.radius, target: orbit.target.toArray() },
+      fp: { x: fp.x, z: fp.z, yaw: fp.yaw, pitch: fp.pitch },
+      camera: camera.position.toArray(),
+      fov: camera.fov,
+      renderer: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }
+    };
+  },
+  setMode, applyOrbit, applyFpCamera,
+  teleport(x, z, yaw, pitch) { fp.x = x; fp.z = z; if (yaw !== undefined) fp.yaw = yaw; if (pitch !== undefined) fp.pitch = pitch; applyFpCamera(); }
+};
+
+updateHelp();
+applyOrbit();
+tick();
+loadScene();
+</script>
+</body>
+</html>

@@ -132,7 +132,7 @@
     </div>
     <div id="sense-mini" class="box"></div>
     <div class="fpv-box" id="fpv-box">
-      <div class="fpv-head"><b>第一人称视角预览</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-big">放大</button></div>
+      <div class="fpv-head"><b>第一人称视角预览</b><span id="fpv-name"></span><span class="spacer"></span><button type="button" id="fpv-3d" title="打开本地 Three.js 3D 简易版（原版公寓场景）">3D简易版</button><button type="button" id="fpv-big">放大</button></div>
       <canvas id="fpv-canvas" width="720" height="540"></canvas>
     </div>
 
@@ -194,7 +194,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.46';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.47';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -1651,6 +1651,9 @@ $('fpv-big').addEventListener('click', () => {
   const on = box.classList.toggle('big');
   $('fpv-big').textContent = on ? '还原' : '放大';
   drawFirstPerson();
+});
+$('fpv-3d').addEventListener('click', () => {
+  window.open('./house3d.html?v=' + encodeURIComponent(MY_VERSION), '_blank');
 });
 $('map').addEventListener('pointerdown', (e) => {
   const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
