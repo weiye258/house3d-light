@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.48';
-const MANIFEST_VERSION = '1.48.0';
+const VERSION = '1.49';
+const MANIFEST_VERSION = '1.49.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';

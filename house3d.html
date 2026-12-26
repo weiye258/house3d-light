@@ -54,9 +54,14 @@
     #pad { right:10px; bottom:10px; grid-template-columns:repeat(3,42px); grid-template-rows:repeat(3,42px); }
   }
   /* 嵌入剧本面板：隐藏独立页的工具栏，只保留 3D 画面 */
-  body.embed #hud, body.embed #help, body.embed #toast, body.embed #pad, body.embed #crosshair { display:none !important; }
+  body.embed #hud, body.embed #help, body.embed #toast { display:none !important; }
+  body.embed #pad, body.embed #crosshair { display:none !important; }
+  /* 嵌入漫游：直接在剧本大画面里自己走（显示准星和触屏方向键） */
+  body.embed-roam #pad { display:grid !important; }
+  body.embed-roam #crosshair { display:block !important; opacity:.85; }
   body.embed #stage canvas { cursor:grab; }
   body.embed-fpv #stage canvas { cursor:default; }
+  body.embed-roam #stage canvas { cursor:crosshair; }
   body.embed #loading { background:#171b23; gap:10px; padding:12px; text-align:center; }
   body.embed #loading .ring { width:30px; height:30px; border-width:2.5px; }
   body.embed #loading .lt { font-size:12px; font-weight:500; }
@@ -114,10 +119,13 @@ import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 const EMBED = QS.get('embed') === '1';
-const EMBED_FPV = EMBED && QS.get('fpv') === '1';
-const ASSET_V = QS.get('v') || '1.48';
+const EMBED_FPV = EMBED && QS.get('fpv') === '1';     // 嵌入式固定机位预览（旧模式，只读）
+const EMBED_ROAM = EMBED && QS.get('roam') === '1';   // 嵌入式自由漫游：用户直接走进场景自己看
+const EMBED_VIEW = EMBED_FPV || EMBED_ROAM;          // 两种第一人称视图（隐藏自身、显示天花板/外墙、真实遮挡）
+const ASSET_V = QS.get('v') || '1.49';
 if (EMBED) document.body.classList.add('embed');
 if (EMBED_FPV) document.body.classList.add('embed-fpv');
+if (EMBED_ROAM) document.body.classList.add('embed-roam');
 const IS_COARSE = matchMedia('(pointer: coarse)').matches;
 const EYE_HEIGHT = 1.5;
 const BODY_RADIUS = 0.17;
@@ -170,8 +178,9 @@ scene.add(warm);
 
 /* ---------- 状态 ---------- */
 let loaded = false;
-let mode = EMBED_FPV ? 'fps' : 'orbit';
-if (EMBED_FPV) document.body.classList.add('mode-fps');
+let mode = EMBED_VIEW ? 'fps' : 'orbit';
+if (EMBED_VIEW) document.body.classList.add('mode-fps');
+let roamInit = false; // 嵌入漫游只在收到第一份 sync 时对齐到“我”的站位/朝向，之后听用户的
 let colliders = [];
 let eyeHeight = EYE_HEIGHT;
 let fpvHFov = 88;
@@ -219,7 +228,7 @@ function applyOrbit() {
   camera.lookAt(orbit.target);
 }
 function applyFpCamera() {
-  if (EMBED_FPV) {
+  if (EMBED_VIEW) {
     const h = Math.max(45, Math.min(120, fpvHFov));
     const v = 2 * Math.atan(Math.tan(h * Math.PI / 360) / Math.max(0.35, camera.aspect));
     camera.fov = Math.max(32, Math.min(105, v * 180 / Math.PI));
@@ -347,7 +356,7 @@ async function loadScene() {
     setupMaterials(root);
     scene.add(root);
     loaded = true;
-    if (EMBED_FPV) {
+    if (EMBED_VIEW) {
       for (const s of shellNodes) s.visible = true;
       applyFpCamera();
     } else {
@@ -358,7 +367,7 @@ async function loadScene() {
     updateHelp();
     if (lastSync) applySync(lastSync);
     if (EMBED) {
-      try { window.parent.postMessage({ source: 'house3d', type: 'h3d:ready', fpv: EMBED_FPV, v: ASSET_V }, '*'); } catch (_) {}
+      try { window.parent.postMessage({ source: 'house3d', type: 'h3d:ready', fpv: EMBED_VIEW, roam: EMBED_ROAM, v: ASSET_V }, '*'); } catch (_) {}
     } else {
       toast('3D 场景就绪：拖动旋转，点「第一人称漫游」可走进去', 2600);
     }
@@ -502,8 +511,8 @@ function endPointer(e) {
   const wasDragging = dragging;
   if (activePointers.size === 0) dragging = false;
   try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
-  // 嵌入场景：点击小人 → 通知剧本选中对应角色
-  if (!EMBED_FPV && e.type === 'pointerup' && mode === 'orbit' && wasDragging === 'rotate' && dragMoved < 6 && actorSprites.length) {
+  // 嵌入场景：点击小人 → 通知剧本选中对应角色（仅全景浏览模式）
+  if (!EMBED_VIEW && e.type === 'pointerup' && mode === 'orbit' && wasDragging === 'rotate' && dragMoved < 6 && actorSprites.length) {
     const rect = canvas.getBoundingClientRect();
     ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -539,12 +548,12 @@ document.addEventListener('pointerlockchange', () => {
 /* ---------- 键盘 ---------- */
 const MOVE_KEYS = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);
 window.addEventListener('keydown', (e) => {
-  if (EMBED_FPV) return;
+  if (EMBED_FPV) return; // 只读预览不接受键盘；嵌入漫游（embed-roam）可以走
   if (MOVE_KEYS.has(e.code)) {
     if (mode === 'fps') { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); }
     return;
   }
-  if (e.code === 'KeyF' && loaded) setMode(mode === 'fps' ? 'orbit' : 'fps');
+  if (e.code === 'KeyF' && loaded && !EMBED) setMode(mode === 'fps' ? 'orbit' : 'fps');
   if (e.code === 'Escape' && mode === 'fps' && !pointerLocked) { /* 保留：Esc 只释放鼠标 */ }
 });
 window.addEventListener('keyup', (e) => { keys.delete(e.code); });
@@ -644,21 +653,21 @@ function updateActors(list, viewerId) {
   actorSprites = [];
   for (const a of (Array.isArray(list) ? list : [])) {
     if (!a) continue;
-    if (EMBED_FPV && a.id === viewerId) continue; // 第一人称不画自己
+    if (EMBED_VIEW && a.id === viewerId) continue; // 第一人称/漫游不画自己
     const x = Number(a.x) || 0, z = Number(a.z) || 0;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: actorTex(a.sprite, a.dir), transparent: true, alphaTest: 0.04, depthWrite: false, depthTest: EMBED_FPV }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: actorTex(a.sprite, a.dir), transparent: true, alphaTest: 0.04, depthWrite: false, depthTest: EMBED_VIEW }));
     sp.position.set(x, 0.84, z);
     sp.scale.set(1.12, 1.68, 1);
     sp.userData.actorId = a.id;
-    sp.renderOrder = EMBED_FPV ? 1 : 10; // 轨道全景里小人隔墙也可见（像地图标记）；第一人称仍按真实遮挡
+    sp.renderOrder = EMBED_VIEW ? 1 : 10; // 轨道全景里小人隔墙也可见（像地图标记）；第一人称/漫游仍按真实遮挡
     actorGroup.add(sp);
     actorSprites.push(sp);
     if (a.id === viewerId || a.selected) {
       const ring = new THREE.Mesh(ringGeo, a.id === viewerId ? viewerRingMat : ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(x, 0.028, z);
-      ring.renderOrder = EMBED_FPV ? 2 : 9;
-      ring.material.depthTest = EMBED_FPV;
+      ring.renderOrder = EMBED_VIEW ? 2 : 9;
+      ring.material.depthTest = EMBED_VIEW;
       actorGroup.add(ring);
     }
     const lb = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(a.name), transparent: true, depthWrite: false, depthTest: false }));
@@ -675,11 +684,13 @@ function applySync(d) {
   if (d.eyeHeight) eyeHeight = Math.max(0.8, Math.min(2.4, Number(d.eyeHeight) || EYE_HEIGHT));
   if (d.fpvFov) fpvHFov = Math.max(45, Math.min(125, Number(d.fpvFov) || 88));
   updateActors(d.actors, d.viewerId);
-  if (EMBED_FPV && d.viewer) {
+  // 只读预览每次同步都跟角色走；自由漫游只在第一份 sync 对齐到“我”的站位，之后由用户自己走
+  if (EMBED_VIEW && d.viewer && (EMBED_FPV || !roamInit)) {
     fp.x = Number(d.viewer.x) || 0;
     fp.z = Number(d.viewer.z) || 0;
     fp.yaw = Number(d.viewer.yaw) || 0;
     fp.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Number(d.viewer.pitch) || 0));
+    roamInit = true;
     applyFpCamera();
   }
 }
