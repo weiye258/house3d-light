@@ -99,7 +99,7 @@
       <span><i style="background:#6d5f4e"></i>实墙：挡视线·强隔音</span>
       <span><i style="background:#8fb3bd"></i>磨砂玻璃：轮廓·闷声</span>
       <span><i style="background:#d8b98a;border:1px dashed #9d7a4b"></i>门洞：通视通声</span>
-      <span><i style="background:#f0c07a"></i>视线扇形：实墙/高家具遮挡（矮墙·矮家具不挡）</span>
+      <span><i style="background:#f0c07a"></i>视线扇形：从眼睛高度出发，实墙/高家具遮挡（矮墙·矮家具不挡）</span>
       <span>拖动角色改位置 · 点空白移动选中角色</span>
       <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
     </div>
@@ -138,6 +138,7 @@
         <label>可闻下限<input id="cfg-hearFloor" type="number" step="1"></label>
         <label>视距<input id="cfg-sightRange" type="number" step="10"></label>
         <label>视锥半角<input id="cfg-fov" type="number" step="1"></label>
+        <label>眼高（米）<input id="cfg-eyeHeight" type="number" step="0.05" min="0.2" max="2.4" title="视线从眼睛高度水平看出去，高于此值的墙/家具遮挡视野"></label>
         <label>门洞窥视距离<input id="cfg-doorPeerRange" type="number" step="10"></label>
         <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
         <label>家具锚点半径<input id="cfg-anchorRadius" type="number" step="10"></label>
@@ -173,7 +174,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.37';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.38';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -226,7 +227,7 @@ let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
 let state = { clock:'20:30', actors:[] };
 let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
 let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
-let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, doorPeerRange:140, doorDepth:120, anchorRadius:90 };
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, eyeHeight:1.5, doorPeerRange:140, doorDepth:120, anchorRadius:90 };
 let lore = '', overview = [];
 let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
 let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
@@ -246,7 +247,7 @@ const el = (tag, attrs, text) => {
 };
 const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const roomAt = (x, y) => P ? P.roomAt(x, y, ROOM_RECTS) : (ROOM_RECTS.find(r => x>=r[1]&&x<=r[3]&&y>=r[2]&&y<=r[4]) || ROOM_RECTS[0])[0];
-const castRay = (ox, oy, ang, max) => P ? P.castRay(ox, oy, ang, max, WALLS, FURNITURE) : {d:max,kind:'none'};
+const castRay = (ox, oy, ang, max, eyeH) => P ? P.castRay(ox, oy, ang, max, WALLS, FURNITURE, eyeH) : {d:max,kind:'none'};
 const sightLevel = (a, b) => P ? P.sightDetail(a, b, cfg, WALLS).level : 'none';
 const hearLevel = (src, dst, ev) => P ? P.hearLevel(src, dst, ev, cfg, WALLS) : 'none';
 const hearDetail = (src, dst, ev) => P ? P.hearDetail(src, dst, ev, cfg, WALLS) : { level:'none', keep:0, heard:'' };
@@ -569,24 +570,46 @@ function drawOverlay() {
   if (!v) return;
   const fa = (v.facing||0)*Math.PI/180, half = (cfg.fov||68)*Math.PI/180;
   const range = cfg.sightRange || 340;
-  // 72 条射线：实墙/磨砂玻璃/高家具（衣柜、鞋柜、冰箱）会切断视线；低墙、吧台、矮家具不挡
+  const eyeH = Number(cfg.eyeHeight || 1.5);
+  // 视锥从眼睛出发：eyeZ 与小人头部眼睛位置对齐（无小人时落到圆点中心），地面落点再投回 z=0，形成有高度差的斜锥
+  const eyeZ = SPR_IDS.length ? Math.round(SPR_H * 0.72) : 22;
+  const eyeP = iso(v.x, v.y, eyeZ), footP = iso(v.x, v.y, 0);
+  // 72 条水平射线（眼高平面）：实墙/磨砂玻璃/高家具切断视线；低墙、吧台、矮家具可越过
   const rays = 72;
-  const pts = [isoPts([[v.x, v.y, 0]])];
+  const arcPts = [], arcStr = [];
   for (let i=0;i<=rays;i++) {
     const ang = fa - half + (2*half)*i/rays;
-    const hit = castRay(v.x, v.y, ang, range);
-    pts.push(isoPts([[v.x + Math.cos(ang)*hit.d, v.y + Math.sin(ang)*hit.d, 0]]));
+    const hit = castRay(v.x, v.y, ang, range, eyeH);
+    const gx = v.x + Math.cos(ang)*hit.d, gy = v.y + Math.sin(ang)*hit.d;
+    const p = iso(gx, gy, 0);
+    arcPts.push(p);
+    arcStr.push(p.x.toFixed(1) + ',' + p.y.toFixed(1));
   }
-  pts.push(isoPts([[v.x, v.y, 0]]));
-  g.appendChild(el('polygon', { points:pts.join(' '), fill:'#f0c07a', 'fill-opacity':'.23', stroke:'#d18a2c', 'stroke-opacity':'.68', 'stroke-width':1.4, 'stroke-linejoin':'round' }));
-  // （高家具/墙体的遮挡已由射线直接切出扇形轮廓，不再额外画提示点）
+  // 地面可见足迹
+  const footPts = isoPts([[v.x, v.y, 0]]) + ' ' + arcStr.join(' ');
+  g.appendChild(el('polygon', { points:footPts, fill:'#f0c07a', 'fill-opacity':'.16', stroke:'none' }));
+  // 从眼睛到地面边界的斜锥面（高度差主体）
+  const conePts = eyeP.x.toFixed(1) + ',' + eyeP.y.toFixed(1) + ' ' + arcStr.join(' ');
+  g.appendChild(el('polygon', { points:conePts, fill:'#ffe3ab', 'fill-opacity':'.22', stroke:'none' }));
+  // 地面边界弧线
+  g.appendChild(el('polyline', { points:arcStr.join(' '), fill:'none', stroke:'#d18a2c', 'stroke-opacity':'.62', 'stroke-width':1.3, 'stroke-linejoin':'round' }));
+  // 锥体两条侧棱：眼睛 → 视野左右边界落点
+  if (arcPts.length) {
+    const first = arcPts[0], last = arcPts[arcPts.length - 1];
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:first.x.toFixed(1), y2:first.y.toFixed(1), stroke:'#d18a2c', 'stroke-opacity':'.72', 'stroke-width':1.5, 'stroke-linecap':'round' }));
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:last.x.toFixed(1), y2:last.y.toFixed(1), stroke:'#d18a2c', 'stroke-opacity':'.72', 'stroke-width':1.5, 'stroke-linecap':'round' }));
+  }
+  // 眼睛→脚底的高度垂线 + 眼睛标记
+  g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:footP.x.toFixed(1), y2:footP.y.toFixed(1), stroke:'#b5653a', 'stroke-opacity':'.65', 'stroke-width':1.2, 'stroke-dasharray':'2 3' }));
+  g.appendChild(el('circle', { cx:eyeP.x.toFixed(1), cy:eyeP.y.toFixed(1), r:2.6, fill:'#b5653a', stroke:'#fff8ec', 'stroke-width':1.2 }));
+  // 看向其他角色：从眼睛连到对方眼睛（同样带高度）
   for (const b of state.actors) {
     if (b.id === v.id) continue;
     const d = P ? P.sightDetail(v, b, cfg, WALLS) : { level:'none', via:'range' };
     const lv = d.level;
     if (lv === 'none') continue;
-    const a = iso(v.x, v.y), c = iso(b.x, b.y);
-    g.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:lv==='clear'?'#3c8c72':'#d08a35', 'stroke-width':2, 'stroke-dasharray':lv==='clear'?'':'6 5', 'stroke-opacity':'.85' }));
+    const c = iso(b.x, b.y, eyeZ);
+    g.appendChild(el('line', { x1:eyeP.x.toFixed(1), y1:eyeP.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:lv==='clear'?'#3c8c72':'#d08a35', 'stroke-width':2, 'stroke-dasharray':lv==='clear'?'':'6 5', 'stroke-opacity':'.85' }));
   }
   if (sp) {
     // 声音范围圈：平面圆投影成等距椭圆
