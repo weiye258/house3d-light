@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.52';
-const MANIFEST_VERSION = '1.52.0';
+const VERSION = '1.54';
+const MANIFEST_VERSION = '1.54.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -567,22 +567,87 @@ function reportPerception(ctx, state, speech) {
 
 // 模型在台词末尾写【接近:角色名】/【去:房间名】后，随机挑一个能看见目标的合法落点执行
 const handledMessages = new WeakSet();
-function applyMoveIntent(ctx, message) {
+function resolveMoveIntentTarget(intent, actors, ctx) {
+    if (!intent || !intent.target) return intent;
+    const t = String(intent.target).trim();
+    if (!t) return intent;
+    const low = t.toLowerCase();
+    if (actors.some(a => a && (String(a.name) === t || String(a.id) === t))) return intent;
+    const me = actors.find(a => a && (a.id === 'a1' || a.name === '我'));
+    if (me) {
+        const aliases = ['我', '自己', '玩家', 'user', 'you'];
+        if (ctx && ctx.name1) aliases.push(String(ctx.name1));
+        try {
+            const uc = (cards(ctx) || []).find(c => c && c.isUser);
+            if (uc && uc.name) aliases.push(String(uc.name));
+        } catch (e) {}
+        // 模型常把提示里的玩家写成酒馆用户名（如 aser），房间里的玩家角色名是「我」
+        if (aliases.some(n => n && n.trim().toLowerCase() === low)) return Object.assign({}, intent, { target: me.name });
+    }
+    // 只写名/字（如「建国」）时，唯一匹配到场角色名也认
+    const part = actors.filter(a => a && a.name && a.name !== '我' &&
+        (a.name.toLowerCase().includes(low) || low.includes(a.name.toLowerCase())));
+    if (part.length === 1) return Object.assign({}, intent, { target: part[0].name });
+    return intent;
+}
+function moveMsgKey(ctx, message, index) {
+    return [chatKey(ctx), String(index), String(message && message.name || ''), String(message && message.send_date || ''), String(message && message.mes || '').length].join('|');
+}
+function applyMoveIntent(ctx, message, moveKey) {
     if (!message || typeof message !== 'object' || handledMessages.has(message)) return false;
     handledMessages.add(message);
-    try { return applyMoveIntentInner(ctx, message); }
+    try { return applyMoveIntentInner(ctx, message, moveKey); }
     catch (e) { reportError('applyMoveIntent', e); return false; }
 }
-function applyMoveIntentInner(ctx, message) {
+function applyLastMoveIntent(ctx) {
+    const chat = ctx && ctx.chat;
+    if (!Array.isArray(chat) || !chat.length) return false;
+    const idx = chat.length - 1;
+    return applyMoveIntent(ctx, chat[idx], moveMsgKey(ctx, chat[idx], idx));
+}
+// 刷新/重载后补执行最后一条还没被记录的移动指令（例如旧版本因目标名不识别导致没走成）
+function recoverLastMove(ctx) {
+    try {
+        const lib = P();
+        const chat = ctx && ctx.chat;
+        if (!lib || !Array.isArray(chat) || !chat.length) return false;
+        const s = store(ctx);
+        if (!s) return false;
+        const idx = chat.length - 1;
+        const m = chat[idx];
+        if (!m || m.is_user || m.is_system) return false;
+        const stripped = lib.stripMoveTags(m.mes);
+        if (!stripped.intent) return false;
+        const key = moveMsgKey(ctx, m, idx);
+        if (s.lastMoveKey === key) return false;
+        // 移动是地图状态，不受「注入到当前聊天上下文」开关影响：关掉注入也照样执行模型写出的移动
+        return applyMoveIntent(ctx, m, key);
+    } catch (e) { reportError('recoverLastMove', e); return false; }
+}
+let recoverMoveTimer = null, recoverMoveTries = 0;
+function scheduleRecoverMove(tries) {
+    clearTimeout(recoverMoveTimer);
+    recoverMoveTries = tries == null ? 12 : tries;
+    const step = () => {
+        const c = ctxNow();
+        if (recoverLastMove(c)) return;
+        if (--recoverMoveTries > 0) recoverMoveTimer = setTimeout(step, 800);
+    };
+    recoverMoveTimer = setTimeout(step, 600);
+}
+function applyMoveIntentInner(ctx, message, moveKey) {
     const lib = P();
     if (!lib || !ctx || !Array.isArray(ctx.chat)) return false;
     const stripped = lib.stripMoveTags(message.mes);
     if (!stripped.intent) return false;
+    const s0 = store(ctx);
+    if (moveKey && s0 && s0.lastMoveKey === moveKey) return false;
     const state = getState(ctx);
     const actors = (state.actors || []).map(a => normActor(a, getMapId(ctx)));
     const mover = actors.find(a => a.name === String(message.name || ''));
     if (!mover) return false;
-    const plan = lib.planMove(mover, stripped.intent, actors, getCfg(ctx));
+    const intent = resolveMoveIntentTarget(stripped.intent, actors, ctx);
+    const plan = lib.planMove(mover, intent, actors, getCfg(ctx));
     if (!plan.ok) {
         pendingMoveNote = `[移动未执行] <${mover.name}> 想【${stripped.intent.target}】：${plan.reason}`;
         reportPerception(ctx, state, lastSpeech(ctx));
@@ -591,8 +656,10 @@ function applyMoveIntentInner(ctx, message) {
     const beforeRoom = mover.room;
     mover.x = plan.x; mover.y = plan.y; mover.room = plan.room; mover.facing = plan.facing;
     state.actors = actors;
+    const s = store(ctx);
+    if (s && moveKey) s.lastMoveKey = moveKey;
     saveState(ctx, state);
-    pendingMoveNote = `[移动已执行] <${mover.name}> 从${beforeRoom}移至${plan.room}(${plan.x},${plan.y})，面向【${plan.target}】`;
+    pendingMoveNote = `[移动已执行] <${mover.name}> 从${beforeRoom}移至${plan.room}(${plan.x},${plan.y})，面向【${plan.target || intent.target}】`;
     syncPromptFor(null);
     refreshPreview();
     pushToViews(ctx, state);
@@ -844,7 +911,8 @@ function syncPromptFor(actorName) {
     // 群聊下只有 GROUP_MEMBER_DRAFTED 指定成员时才写视野；其余时刻清空，杜绝串味
     const text = (ctx.groupId && !actorName) ? '' : buildSnapshot(state, actorName, ctx, speech);
     const lore = getLore(ctx);
-    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx)) : '';
+    const exActor = (state.actors || []).find(a => a && a.name && a.name !== actorName) || (state.actors || [])[0];
+    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx), { exampleMove: exActor ? exActor.name : '我' }) : '';
     try {
         ctx.setExtensionPrompt(PROMPT_KEY, text, IN_CHAT, 0, false, ROLE_SYSTEM);
         ctx.setExtensionPrompt(PROTOCOL_KEY, protocol, IN_CHAT, 1, false, ROLE_SYSTEM);
@@ -856,8 +924,10 @@ function syncPromptFor(actorName) {
 // 设置面板只读预览：与本插件实际发出的三条注入完全一致
 function injectedBundle(ctx) {
     const lore = getLore(ctx);
-    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx)) : '';
-    const snap = buildSnapshot(getState(ctx), ctx && !ctx.groupId ? (ctx.name2 || null) : null, ctx, lastSpeech(ctx));
+    const st = getState(ctx);
+    const exActor = (st.actors || []).find(a => a && a.name) || null;
+    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx), { exampleMove: exActor ? exActor.name : '我' }) : '';
+    const snap = buildSnapshot(st, ctx && !ctx.groupId ? (ctx.name2 || null) : null, ctx, lastSpeech(ctx));
     return [
         `[LORE_KEY 世界观 · IN_CHAT depth=2]\n${lore || '（本房间尚未填写世界观）'}`,
         protocol ? `[PROTOCOL_KEY 发声协议 · IN_CHAT depth=1]\n${protocol}` : '',
@@ -973,6 +1043,7 @@ async function ensureRestoredGroup(reason) {
             rememberLastGroup(c2);
             pushToViews(c2, getState(c2));
             void saveNow(c2);
+            scheduleRecoverMove(4);
             try { const st = store(c2NowSafe()); if (st) { st.lastRestore = { ts: Date.now(), ok: true, gid: restoreTargetId, reason: String(reason || ''), retries: restoreRetries }; void saveNow(c2NowSafe()); } } catch (e) {}
         } else {
             try { const st = store(c2NowSafe()); if (st) { st.lastRestore = { ts: Date.now(), ok: false, gid: restoreTargetId, reason: String(reason || ''), retries: restoreRetries }; void saveNow(c2NowSafe()); } } catch (e) {}
@@ -1330,6 +1401,7 @@ function init() {
     pushToViews(ctx, getState(ctx));
     startAutoSync();
     void restoreLastGroup();
+    scheduleRecoverMove(12);
 }
 
 window.addEventListener('message', async (event) => {
@@ -1345,7 +1417,7 @@ window.addEventListener('message', async (event) => {
     try {
         if (d.type === 'state') onIncomingState(d);
         else if (d.type === 'view:error') reportError('副屏', d.text || '');
-        else if (d.type === 'ready') pushToViews(ctx, getState(ctx));
+        else if (d.type === 'ready') { pushToViews(ctx, getState(ctx)); scheduleRecoverMove(2); }
         else if (d.type === 'chat:send') void handleChatSend(d);
         else if (d.type === 'lore:save') {
             const s = store(ctx);
@@ -1427,6 +1499,7 @@ if (c0 && c0.eventSource) {
         const ctx = ctxNow();
         pushToViews(ctx, getState(ctx));
         void saveNow(ctx);
+        scheduleRecoverMove(12);
         // 启动时酒馆自动选中上次角色卡会把群聊顶掉 → 没被用户操作过就拉回目标群聊
         if (restoreTargetId && !userActed && String(ctx && ctx.groupId || '') !== restoreTargetId) {
             void ensureRestoredGroup('chat_changed');
@@ -1447,7 +1520,7 @@ if (c0 && c0.eventSource) {
             const ch = ctx && ctx.characters && ctx.characters[chId];
             draftedName = ch && ch.name ? String(ch.name) : '';
             flowMark('drafted', { draftName: draftedName });
-            applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+            applyLastMoveIntent(ctx);
             syncPromptFor(ch ? ch.name : null);
             reportPerception(ctx, getState(ctx), lastSpeech(ctx));
         });
@@ -1478,7 +1551,7 @@ if (c0 && c0.eventSource) {
         const ctx = ctxNow();
         flowMark('received');
         rememberLastGroup(ctx);
-        applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+        applyLastMoveIntent(ctx);
         syncPromptFor(null); pushChat();
         reportPerception(ctx, getState(ctx), lastSpeech(ctx));
     });
@@ -1516,7 +1589,7 @@ if (c0 && c0.eventSource) {
     if (ET.GENERATION_ENDED) c0.eventSource.on(ET.GENERATION_ENDED, () => {
         const ctx = ctxNow();
         flowMark('gen_ended');
-        applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+        applyLastMoveIntent(ctx);
         postToViews({ module: MODULE, type: 'chat:busy', busy: false });
         pushChat();
     });

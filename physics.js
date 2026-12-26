@@ -634,7 +634,12 @@
     const list = (actors || []).filter(a => a && a.id !== mover.id);
     const targetName = String((intent && intent.target) || '').trim();
     if (!targetName) return { ok:false, reason:'未指定移动目标' };
-    const targetActor = list.find(a => a.name === targetName);
+    let targetActor = list.find(a => a.name === targetName || String(a.id) === targetName);
+    if (!targetActor) {
+      const low = targetName.toLowerCase();
+      const part = list.filter(a => a && a.name && (a.name.toLowerCase().includes(low) || low.includes(a.name.toLowerCase())));
+      if (part.length === 1) targetActor = part[0];
+    }
     const rect = RECTS.find(r => r[0] === targetName);
     if (!targetActor && !rect) return { ok:false, reason:`房间里没有「${targetName}」` };
     const focus = targetActor ? { x:targetActor.x, y:targetActor.y }
@@ -659,7 +664,7 @@
     const near = cands.filter(x => x.dFrom <= 520);
     const pool = near.length ? near : cands;
     const pick = pool[Math.floor(Math.random() * pool.length)];
-    return { ok:true, x:pick.x, y:pick.y, room:pick.room, facing:pick.facing, target:targetName, targetActor:!!targetActor };
+    return { ok:true, x:pick.x, y:pick.y, room:pick.room, facing:pick.facing, target: targetActor ? targetActor.name : targetName, targetActor:!!targetActor };
   }
 
   // ======================= 角色行走碰撞（供副屏 WASD/方向键操控） =======================
@@ -765,9 +770,10 @@
   }
 
   // 从当前规则表自动生成给模型的发声标签协议：设置里增删改词后，模型自动同步
-  function buildProtocol(rules, mapId) {
+  function buildProtocol(rules, mapId, opts) {
     const rs = (Array.isArray(rules) && rules.length ? rules : DEFAULT_RULES).filter(r => r.enabled !== false);
     const roomList = getMap(mapId).rooms.join('/');
+    const exampleTarget = String((opts && opts.exampleMove) || '我');
     const lines = [
       '【发声标签协议 · 生成台词时必须遵守】',
       '用全角括号标签放在台词开头，控制音量与听话对象；标签不念出来、不解释其含义，不写标签即按（正常）处理。',
@@ -779,7 +785,7 @@
     lines.push('- 隔墙、隔房间或远处的人只会听到断断续续的零星字，不要假设他们听清了你的话；你也无从得知谁没听见。');
     lines.push('');
     lines.push('【主动移动指令 · 每次发言都要先判断自己该不该挪地方，必须遵守】');
-    lines.push('- 有人叫你过去、叫你去某屋、或者你想走向/靠近某个人时：在台词末尾写【接近:对方的名字】，例如【接近:aser】。只写“来了/过去”不会移动，系统只认这个指令。');
+    lines.push(`- 有人叫你过去、叫你去某屋、或者你想走向/靠近某个人时：在台词末尾写【接近:对方的名字】，例如【接近:${exampleTarget}】。名字写在场角色列表里的名字（如 <我>、角色名），不要写酒馆用户名；只写“来了/过去”不会移动，系统只认这个指令。`);
     lines.push(`- 想进某个房间（${roomList}）：写【去:房间名】，例如【去:${getMap(mapId).rooms.find(r => r !== '客厅') || getMap(mapId).rooms[0]}】。`);
     lines.push('- 不想动就不写；每次发言最多一条，系统会替你找合法落点并真的挪过去，下一轮你的「你所在」和「视线」会更新。');
     lines.push('- 写完指令不代表已经到了：本轮不能描写走过去之后看到的画面，只能说到“我过去”，等下一轮视野。');
