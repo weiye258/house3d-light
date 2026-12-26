@@ -1,0 +1,27 @@
+/* 房屋状态锚定 · 扩展面板样式 */
+#house-state-settings.house-state-root {
+    border: 1px solid var(--neutral600, #6b6259);
+    border-radius: 6px;
+    margin: 8px 0;
+    padding: 4px 8px;
+}
+.house-state-body { padding: 6px 0 8px; }
+.house-state-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.house-state-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.house-state-badge {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.8;
+}
+.house-state-details { margin-top: 8px; }
+.house-state-details summary { cursor: pointer; font-size: 12px; opacity: 0.85; }
+.house-state-preview { width: 100%; margin-top: 6px; font-family: Consolas, "Microsoft YaHei", monospace; font-size: 12px; }
+.house-state-hint { margin-top: 6px; font-size: 11px; opacity: 0.75; }
+.house-state-error { margin-top: 6px; font-size: 11px; color: #c62828; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+.house-state-error:empty { display: none; }

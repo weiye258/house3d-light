@@ -1,0 +1,592 @@
+/* House Physics · 房间几何 + 视线/声音物理引擎 + （）标签规则 + 主动移动
+ * 双兼容：浏览器 ESM 动态 import 后挂 globalThis.HousePhysics；Node require 直接可测。
+ * v1.3：家具地标同源、门洞锥形可视、可见陈设、家具锚点、模型主动移动意图解析与随机合法落点
+ */
+(function (root) {
+  'use strict';
+  // ======================= 多地图 =======================
+  // 每张地图 = 一套俯视 2D 平面几何（房间矩形 / 墙 / 门洞 / 家具），
+  // 物理（视线/声音/寻路）与副屏 SVG 共用同一份数据；切地图只换数据不换引擎。
+  const HOUSE_MAP = {
+    id: 'house',
+    name: '农家小屋（默认）',
+    desc: '七间房的老式平面：客厅 / 卧室 / 厨房 / 阳台 / 厕所 / 浴室 / 走廊',
+    rooms: ['客厅', '卧室', '厨房', '阳台', '厕所', '浴室', '走廊'],
+    roomRects: [
+      ['客厅', 30, 30, 500, 330], ['厨房', 500, 30, 760, 250], ['阳台', 760, 30, 970, 590],
+      ['厕所', 500, 250, 630, 420], ['浴室', 630, 250, 760, 420],
+      ['卧室', 30, 330, 500, 590], ['走廊', 500, 420, 760, 590],
+    ],
+    walls: [
+      {x1:30,y1:30,x2:970,y2:30,kind:'solid'}, {x1:970,y1:30,x2:970,y2:590,kind:'solid'},
+      {x1:970,y1:590,x2:30,y2:590,kind:'solid'}, {x1:30,y1:590,x2:30,y2:30,kind:'solid'},
+      {x1:500,y1:30,x2:500,y2:140,kind:'solid'}, {x1:500,y1:140,x2:500,y2:210,kind:'door'},
+      {x1:500,y1:210,x2:500,y2:250,kind:'solid'}, {x1:500,y1:250,x2:500,y2:330,kind:'frosted'},
+      {x1:500,y1:330,x2:500,y2:460,kind:'solid'}, {x1:500,y1:460,x2:500,y2:530,kind:'door'},
+      {x1:500,y1:530,x2:500,y2:590,kind:'solid'},
+      {x1:760,y1:30,x2:760,y2:100,kind:'frosted'}, {x1:760,y1:100,x2:760,y2:190,kind:'door'},
+      {x1:760,y1:190,x2:760,y2:250,kind:'frosted'}, {x1:760,y1:250,x2:760,y2:420,kind:'solid'},
+      {x1:760,y1:420,x2:760,y2:590,kind:'solid'},
+      {x1:500,y1:250,x2:560,y2:250,kind:'solid'}, {x1:560,y1:250,x2:615,y2:250,kind:'door'},
+      {x1:615,y1:250,x2:760,y2:250,kind:'solid'},
+      {x1:630,y1:250,x2:630,y2:290,kind:'solid'}, {x1:630,y1:290,x2:630,y2:340,kind:'door'},
+      {x1:630,y1:340,x2:630,y2:420,kind:'solid'},
+      {x1:30,y1:330,x2:200,y2:330,kind:'solid'}, {x1:200,y1:330,x2:270,y2:330,kind:'door'},
+      {x1:270,y1:330,x2:500,y2:330,kind:'solid'},
+      {x1:500,y1:420,x2:660,y2:420,kind:'solid'}, {x1:660,y1:420,x2:720,y2:420,kind:'door'},
+      {x1:720,y1:420,x2:760,y2:420,kind:'solid'},
+    ],
+    furniture: [
+      { name:'沙发',   room:'客厅', x1:90,  y1:80,  x2:240, y2:135 },
+      { name:'茶几',   room:'客厅', x1:160, y1:190, x2:260, y2:235 },
+      { name:'电视柜', room:'客厅', x1:60,  y1:260, x2:170, y2:295 },
+      { name:'床',     room:'卧室', x1:80,  y1:390, x2:230, y2:510 },
+      { name:'书桌',   room:'卧室', x1:320, y1:380, x2:440, y2:435 },
+      { name:'料理台', room:'厨房', x1:540, y1:60,  x2:720, y2:102 },
+      { name:'餐桌',   room:'厨房', x1:560, y1:160, x2:670, y2:220 },
+      { name:'浴缸',   room:'浴室', x1:650, y1:290, x2:740, y2:400 },
+      { name:'洗手台', room:'厕所', x1:510, y1:280, x2:580, y2:325 },
+      { name:'洗衣机', room:'阳台', x1:790, y1:490, x2:870, y2:560 },
+      { name:'阳台椅', room:'阳台', x1:830, y1:110, x2:910, y2:160 },
+    ],
+    floor: '#faf7f1',
+    roomTint: null,
+  };
+
+  // 理想公寓 1LDK：按 D:\ai\理想公寓（NTR Master 同居公寓 3D 场景 7.8m×10.2m）俯视简化成 2D 平面
+  // 布局：左下主卧 / 左上卫浴 + 厕所 / 中部横向走廊 / 右半开放式厨房 + 客厅 / 右下入户玄关
+  const APARTMENT_MAP = {
+    id: 'apartment',
+    name: '理想公寓 1LDK',
+    desc: '一室一厅一厨一卫的日式公寓：卧室 / 浴室 / 厕所 / 走廊 / 厨房 / 客厅 / 玄关',
+    rooms: ['客厅', '厨房', '玄关', '走廊', '卧室', '浴室', '厕所'],
+    roomRects: [
+      ['浴室', 30, 30, 250, 200], ['厕所', 250, 30, 460, 200], ['走廊', 30, 200, 460, 330],
+      ['卧室', 30, 330, 460, 590], ['厨房', 460, 30, 970, 220], ['客厅', 460, 220, 970, 470],
+      ['玄关', 460, 470, 970, 590],
+    ],
+    walls: [
+      // 外墙（底边留出入户门）
+      {x1:30,y1:30,x2:970,y2:30,kind:'solid'}, {x1:970,y1:30,x2:970,y2:590,kind:'solid'},
+      {x1:970,y1:590,x2:870,y2:590,kind:'solid'}, {x1:870,y1:590,x2:790,y2:590,kind:'door'},
+      {x1:790,y1:590,x2:30,y2:590,kind:'solid'}, {x1:30,y1:590,x2:30,y2:30,kind:'solid'},
+      // 浴室 | 厕所
+      {x1:250,y1:30,x2:250,y2:75,kind:'solid'}, {x1:250,y1:75,x2:250,y2:145,kind:'frosted'},
+      {x1:250,y1:145,x2:250,y2:200,kind:'solid'},
+      // 浴室/厕所 | 走廊（y=200）
+      {x1:30,y1:200,x2:120,y2:200,kind:'solid'}, {x1:120,y1:200,x2:190,y2:200,kind:'door'},
+      {x1:190,y1:200,x2:310,y2:200,kind:'solid'}, {x1:310,y1:200,x2:380,y2:200,kind:'door'},
+      {x1:380,y1:200,x2:460,y2:200,kind:'solid'},
+      // 左半边 | 右半边（x=460）
+      {x1:460,y1:30,x2:460,y2:200,kind:'solid'},
+      {x1:460,y1:200,x2:460,y2:250,kind:'solid'}, {x1:460,y1:250,x2:460,y2:320,kind:'door'},
+      {x1:460,y1:320,x2:460,y2:590,kind:'solid'},
+      // 走廊 | 卧室（y=330）
+      {x1:30,y1:330,x2:200,y2:330,kind:'solid'}, {x1:200,y1:330,x2:270,y2:330,kind:'door'},
+      {x1:270,y1:330,x2:460,y2:330,kind:'solid'},
+      // 厨房 | 客厅（y=220，开放式宽门洞）
+      {x1:460,y1:220,x2:580,y2:220,kind:'solid'}, {x1:580,y1:220,x2:840,y2:220,kind:'door'},
+      {x1:840,y1:220,x2:970,y2:220,kind:'solid'},
+      // 客厅 | 玄关（y=470）
+      {x1:460,y1:470,x2:620,y2:470,kind:'solid'}, {x1:620,y1:470,x2:790,y2:470,kind:'door'},
+      {x1:790,y1:470,x2:970,y2:470,kind:'solid'},
+    ],
+    furniture: [
+      { name:'浴缸',   room:'浴室', x1:45,  y1:45,  x2:175, y2:115 },
+      { name:'洗手台', room:'浴室', x1:45,  y1:140, x2:150, y2:188 },
+      { name:'洗衣机', room:'浴室', x1:180, y1:45,  x2:238, y2:120 },
+      { name:'马桶',   room:'厕所', x1:270, y1:55,  x2:330, y2:130 },
+      { name:'收纳柜', room:'厕所', x1:380, y1:45,  x2:448, y2:100 },
+      { name:'衣柜',   room:'走廊', x1:45,  y1:215, x2:170, y2:285 },
+      { name:'床',     room:'卧室', x1:55,  y1:360, x2:230, y2:520 },
+      { name:'床头柜', room:'卧室', x1:240, y1:360, x2:285, y2:410 },
+      { name:'书桌',   room:'卧室', x1:300, y1:355, x2:430, y2:410 },
+      { name:'书架',   room:'卧室', x1:300, y1:470, x2:430, y2:565 },
+      { name:'料理台', room:'厨房', x1:500, y1:45,  x2:880, y2:98 },
+      { name:'冰箱',   room:'厨房', x1:900, y1:45,  x2:958, y2:135 },
+      { name:'餐桌',   room:'厨房', x1:560, y1:140, x2:760, y2:198 },
+      { name:'沙发',   room:'客厅', x1:540, y1:400, x2:830, y2:460 },
+      { name:'茶几',   room:'客厅', x1:620, y1:320, x2:760, y2:370 },
+      { name:'电视柜', room:'客厅', x1:590, y1:232, x2:820, y2:264 },
+      { name:'鞋柜',   room:'玄关', x1:480, y1:505, x2:600, y2:570 },
+    ],
+    floor: '#f7f4ee',
+    roomTint: {
+      '卧室': '#f3ead9', '客厅': '#f8f2e6', '厨房': '#eef0e6', '浴室': '#e6f1f4',
+      '厕所': '#e9f0f2', '走廊': '#f0ece2', '玄关': '#ece7dd',
+    },
+  };
+
+  function withDoors(m) {
+    m.doors = m.walls.filter(w => w.kind === 'door').map(w => ({
+      x1:w.x1, y1:w.y1, x2:w.x2, y2:w.y2,
+      x:(w.x1+w.x2)/2, y:(w.y1+w.y2)/2,
+      vertical: Math.abs(w.x2-w.x1) < Math.abs(w.y2-w.y1),
+    }));
+    return m;
+  }
+  withDoors(HOUSE_MAP);
+  withDoors(APARTMENT_MAP);
+  const MAPS = { house: HOUSE_MAP, apartment: APARTMENT_MAP };
+  const MAP_LIST = Object.keys(MAPS).map(k => ({ id: MAPS[k].id, name: MAPS[k].name, desc: MAPS[k].desc, rooms: MAPS[k].rooms.slice() }));
+  const DEFAULT_MAP = 'house';
+  function getMap(mapId) {
+    const raw = String(mapId || DEFAULT_MAP);
+    // 旧存档可能还记着已下线的 3D 公寓，自动落回 2.5D 理想公寓
+    const k = raw === 'apartment3d' ? 'apartment' : raw;
+    return MAPS[k] || MAPS[DEFAULT_MAP];
+  }
+  function mapOf(cfg) {
+    if (typeof cfg === 'string') return getMap(cfg);
+    return getMap(cfg && cfg.mapId);
+  }
+
+  // 兼容旧引用：模块级常量默认等于 house 地图
+  const ROOMS = HOUSE_MAP.rooms;
+  const ROOM_RECTS = HOUSE_MAP.roomRects;
+  const WALLS = HOUSE_MAP.walls;
+  const FURNITURE = HOUSE_MAP.furniture;
+  const DOORS = HOUSE_MAP.doors;
+
+  const DEFAULT_CFG = {
+    distanceLoss: 0.11,
+    clearThreshold: 44,
+    muffledThreshold: 22,
+    hearFloor: -16,       // 低于此信号强度才彻底听不见；介于 hearFloor 与 muffledThreshold 之间 = 断续残字
+    sightRange: 340,
+    fov: 68,
+    doorPeerRange: 140,   // 靠近门洞多少 px 内可借门洞窥视
+    doorDepth: 120,       // 门洞另一侧可见深度
+    anchorRadius: 90,     // 家具锚点生效距离
+  };
+
+  // 核心三档：大声 / 正常 / 小声；另有定向悄悄话、耳语、喊
+  // （）里的每个词对应一条规则，设置面板可增删改，改完模型协议自动同步
+  const DEFAULT_RULES = [
+    { word:'大声', enabled:true, volume:90, radius:750, solid:24, frosted:14, door:0, targetOnly:false, note:'声音很大，隔墙或跨房间也能听见断续内容，近处可听清' },
+    { word:'正常', enabled:true, volume:60, radius:360, solid:42, frosted:22, door:4, targetOnly:false, note:'默认音量，不写标签即按此处理；同屋与门洞旁听清，隔墙只剩断续残字' },
+    { word:'小声', enabled:true, volume:58, radius:190, solid:70, frosted:46, door:16, targetOnly:false, note:'压低声音，贴近能听清，稍远或隔磨砂玻璃就只听见零星断字' },
+    { word:'悄悄话', enabled:true, volume:54, radius:110, solid:99, frosted:99, door:45, targetOnly:true, note:'只对（角色名）点名对象低声说，其他人完全听不到内容' },
+    { word:'耳语', enabled:true, volume:26, radius:70, solid:99, frosted:99, door:60, targetOnly:true, note:'贴耳轻声，仅点名对象可闻' },
+    { word:'喊', enabled:true, volume:98, radius:950, solid:16, frosted:10, door:0, targetOnly:false, note:'远距离可闻，穿透力最强' },
+  ];
+
+  function segCross(a, b, c, d) {
+    const den = (b.x-a.x)*(d.y-c.y) - (b.y-a.y)*(d.x-c.x);
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((c.x-a.x)*(d.y-c.y) - (c.y-a.y)*(d.x-c.x)) / den;
+    const u = ((c.x-a.x)*(b.y-a.y) - (c.y-a.y)*(b.x-a.x)) / den;
+    return (t >= 0 && t <= 1 && u >= 0 && u <= 1) ? t : null;
+  }
+  function roomAt(x, y, rects) {
+    const rs = rects || ROOM_RECTS;
+    for (const [name, x1, y1, x2, y2] of rs) {
+      if (x >= x1 && x <= x2 && y >= y1 && y <= y2) return name;
+    }
+    return '客厅';
+  }
+  function castRay(ox, oy, angle, maxDist, walls) {
+    const ws = walls || WALLS;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const end = { x:ox + dx*maxDist, y:oy + dy*maxDist };
+    let best = { d:maxDist, kind:'none' };
+    for (const w of ws) {
+      if (w.kind === 'door') continue;
+      const t = segCross({x:ox,y:oy}, end, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
+      if (t !== null && t*maxDist < best.d) best = { d:t*maxDist, kind:w.kind };
+    }
+    return best;
+  }
+  function angDiff(a, b) {
+    return Math.abs(((a - b + Math.PI*3) % (Math.PI*2)) - Math.PI);
+  }
+  function segClearSolid(a, b, ws) {
+    for (const w of ws) {
+      if (w.kind === 'door') continue;
+      if (segCross(a, b, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2}) !== null) return false;
+    }
+    return true;
+  }
+  // 门洞锥形补判：站近门洞且朝向对准，可瞥见另一侧靠门口的人，但看不穿房间深处
+  function doorGlance(from, to, c, ws) {
+    const fa = (from.facing || 0) * Math.PI / 180;
+    for (const w of ws) {
+      if (w.kind !== 'door') continue;
+      const D = { x:(w.x1+w.x2)/2, y:(w.y1+w.y2)/2 };
+      if (Math.hypot(D.x-from.x, D.y-from.y) > c.doorPeerRange) continue;
+      if (angDiff(Math.atan2(D.y-from.y, D.x-from.x), fa) > c.fov * Math.PI / 180) continue;
+      if (!segClearSolid(from, D, ws)) continue;
+      if (Math.hypot(to.x-D.x, to.y-D.y) > c.doorDepth) continue;
+      if (!segClearSolid(D, to, ws)) continue;
+      let frosted = false;
+      for (const gw of ws) {
+        if (gw.kind === 'frosted' && segCross(D, to, {x:gw.x1,y:gw.y1}, {x:gw.x2,y:gw.y2}) !== null) frosted = true;
+      }
+      return { level: frosted ? 'silhouette' : 'clear', via: 'door', door: D };
+    }
+    return null;
+  }
+  function sightDetail(from, to, cfg, walls) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const ws = walls || mp.walls;
+    const dist = Math.hypot(to.x-from.x, to.y-from.y);
+    const base = { level:'none', dist:Math.round(dist), via:'range' };
+    if (dist > c.sightRange) return base;
+    const ang = Math.atan2(to.y-from.y, to.x-from.x);
+    const fa = (from.facing || 0) * Math.PI / 180;
+    if (angDiff(ang, fa) > c.fov * Math.PI / 180) { base.via = 'fov'; return base; }
+    let frosted = false, solid = false;
+    for (const w of ws) {
+      if (w.kind === 'door') continue;
+      const t = segCross(from, to, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
+      if (t === null) continue;
+      if (w.kind === 'solid') solid = true;
+      else frosted = true;
+    }
+    if (!solid) return { level: frosted ? 'silhouette' : 'clear', dist:Math.round(dist), via: frosted ? 'frosted' : 'direct' };
+    const glance = doorGlance(from, to, c, ws);
+    if (glance) { glance.dist = Math.round(dist); return glance; }
+    base.via = 'solid';
+    return base;
+  }
+  function sightLevel(from, to, cfg, walls) {
+    return sightDetail(from, to, cfg, walls).level;
+  }
+  function nearestFurniture(actor, cfg) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const rm = roomAt(actor.x, actor.y, mp.roomRects);
+    let best = null, bd = c.anchorRadius;
+    for (const f of mp.furniture) {
+      if (f.room !== rm) continue;
+      const d = Math.hypot((f.x1+f.x2)/2-actor.x, (f.y1+f.y2)/2-actor.y);
+      if (d < bd) { bd = d; best = f.name; }
+    }
+    return best;
+  }
+  // 按当前位置与朝向列出实际可见陈设；隔玻璃不列具体物件
+  function visibleFurniture(actor, cfg, walls) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const ws = walls || mp.walls;
+    const myRoom = roomAt(actor.x, actor.y, mp.roomRects);
+    const fa = (actor.facing || 0) * Math.PI / 180;
+    const parts = [];
+    const furn = mp.furniture;
+    const rects = mp.roomRects;
+    const own = furn.filter(f => f.room === myRoom)
+      .map(f => ({ name:f.name, d:Math.hypot((f.x1+f.x2)/2-actor.x, (f.y1+f.y2)/2-actor.y) }))
+      .filter(f => f.d <= c.sightRange)
+      .sort((a,b) => a.d-b.d).slice(0, 4).map(f => f.name);
+    if (own.length) parts.push(`${myRoom}(${own.join('、')})`);
+
+    const seen = new Set();
+    for (const w of ws) {
+      if (w.kind !== 'door') continue;
+      const D = { x:(w.x1+w.x2)/2, y:(w.y1+w.y2)/2 };
+      if (Math.hypot(D.x-actor.x, D.y-actor.y) > c.doorPeerRange) continue;
+      if (angDiff(Math.atan2(D.y-actor.y, D.x-actor.x), fa) > c.fov * Math.PI / 180) continue;
+      if (!segClearSolid(actor, D, ws)) continue;
+      for (const [name, x1, y1, x2, y2] of rects) {
+        if (name === myRoom || seen.has(name)) continue;
+        if (D.x >= x1-18 && D.x <= x2+18 && D.y >= y1-18 && D.y <= y2+18) {
+          seen.add(name);
+          const near = furn.filter(f => f.room === name)
+            .map(f => ({ name:f.name, d:Math.hypot((f.x1+f.x2)/2-D.x, (f.y1+f.y2)/2-D.y) }))
+            .sort((a,b) => a.d-b.d).slice(0, 1).map(f => f.name);
+          parts.push(`经门洞可见${name}(${near.length ? near.join('、') : '门口'})一角`);
+        }
+      }
+    }
+    return parts;
+  }
+  function visualFor(actor, actors, cfg, walls) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const sight = (actors || []).filter(b => b.id !== actor.id).map(b => {
+      const d = sightDetail(actor, b, c, walls || mp.walls);
+      return {
+        name: b.name, room: roomAt(b.x, b.y, mp.roomRects), level: d.level, via: d.via,
+        anchor: d.level === 'clear' ? nearestFurniture(b, c) : null,
+      };
+    });
+    return { sight, furniture: visibleFurniture(actor, c, walls || mp.walls) };
+  }
+
+  // 去掉正文里的 （）标签，不让标签或定向人名泄露到听见的内容里
+  function stripTags(text) {
+    return String(text || '').replace(/[（(][^（）()]{1,30}[）)]/g, '').trim();
+  }
+
+  // 从消息文本解析 （）标签 -> 生效的声学参数 + 定向目标
+  function parseTags(text, rules, actorNames) {
+    const rs = Array.isArray(rules) && rules.length ? rules : DEFAULT_RULES;
+    const names = Array.isArray(actorNames) ? actorNames : [];
+    const matched = [];
+    const targetNames = [];
+    const unknownTags = [];
+    const re = /[（(]([^（）()]{1,30})[）)]/g;
+    let m;
+    while ((m = re.exec(String(text || ''))) !== null) {
+      const tag = m[1].trim();
+      if (!tag) continue;
+      const rule = rs.find(r => r.enabled !== false && r.word === tag);
+      if (rule) { matched.push(rule); continue; }
+      if (names.includes(tag)) { targetNames.push(tag); continue; }
+      unknownTags.push(tag);
+    }
+    // 兼容「普通说话」等旧别名
+    const base = rs.find(r => r.word === '正常') || rs.find(r => r.word === '普通说话') || DEFAULT_RULES[1];
+    const eff = {
+        volume: Number(base.volume), radius: Number(base.radius), solid: Number(base.solid),
+        frosted: Number(base.frosted), door: Number(base.door), targetOnly: false, label: base.word,
+    };
+    if (matched.length) {
+      eff.volume = Math.min(...matched.map(r => Number(r.volume ?? 60)));
+      eff.radius = Math.min(...matched.map(r => Number(r.radius ?? 360)));
+      eff.solid = Math.max(...matched.map(r => Number(r.solid ?? 42)));
+      eff.frosted = Math.max(...matched.map(r => Number(r.frosted ?? 22)));
+      eff.door = Math.max(...matched.map(r => Number(r.door ?? 4)));
+      eff.targetOnly = matched.some(r => !!r.targetOnly);
+      eff.label = matched.map(r => r.word).join('+');
+    }
+    return { effective: eff, rulesApplied: matched.map(r => r.word), targetNames, unknownTags };
+  }
+
+  // 详细声学计算：信号强度 score、穿墙明细、保留字比例 keep、听感等级 level
+  function hearDetail(from, to, event, cfg, walls) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const ws = walls || mp.walls;
+    const e = event || { volume:60, radius:360, solid:42, frosted:22, door:4, targetOnly:false };
+    const dist = Math.hypot(to.x-from.x, to.y-from.y);
+    const base = { dist: Math.round(dist), wallLoss: 0, barriers: [], score: 0, keep: 0, level: 'none' };
+    const targeted = !!(e.targetOnly && Array.isArray(e.targetNames) && e.targetNames.length && e.targetNames.includes(to.name));
+    // 定向规则（悄悄话/耳语）：非点名对象完全听不到；点名对象不受半径截断，完整听见内容
+    if (e.targetOnly && !targeted) return base;
+    if (targeted) {
+        base.score = Math.round(e.volume);
+        base.level = 'clear';
+        base.keep = 1;
+        return base;
+    }
+    if (dist > e.radius) return base;
+    let loss = dist * c.distanceLoss;
+    for (const w of ws) {
+      const t = segCross(from, to, {x:w.x1,y:w.y1}, {x:w.x2,y:w.y2});
+      if (t === null) continue;
+      const add = w.kind === 'solid' ? e.solid : w.kind === 'frosted' ? e.frosted : e.door;
+      loss += add;
+      if (w.kind !== 'door') base.barriers.push(w.kind === 'solid' ? '实墙' : '磨砂玻璃');
+    }
+    const score = e.volume - loss;
+    const floor = c.hearFloor !== undefined ? c.hearFloor : DEFAULT_CFG.hearFloor;
+    base.wallLoss = Math.round(loss - dist * c.distanceLoss);
+    base.score = Math.round(score);
+    if (score >= c.clearThreshold) { base.level = 'clear'; base.keep = 1; }
+    else if (score >= c.muffledThreshold) {
+      base.level = 'muffled';
+      base.keep = 0.35 + 0.4 * (score - c.muffledThreshold) / Math.max(1, c.clearThreshold - c.muffledThreshold);
+    } else if (score >= floor) {
+      base.level = 'fragment';
+      base.keep = 0.1 + 0.32 * (score - floor) / Math.max(1, c.muffledThreshold - floor);
+    }
+    return base;
+  }
+  function hearLevel(from, to, event, cfg, walls) {
+    return hearDetail(from, to, event, cfg, walls).level;
+  }
+
+  // 确定性伪随机：同一句话对同一个听者漏字结果稳定，不同听者各不相同
+  function hash32(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function rng32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const PUNCT = /[，。！？、；：,.!?;:\s…"'“”‘’（）()]/;
+  function fragmentText(text, keep, seedText) {
+    const clean = stripTags(text);
+    if (!clean) return '';
+    if (keep >= 0.999) return clean;
+    const rnd = rng32(hash32(String(seedText || '') + '|' + clean));
+    const k = Math.max(0.05, Math.min(1, Number(keep) || 0));
+    let out = '', lost = 0;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (PUNCT.test(ch)) {
+        if (lost >= 2 && out) out += '…';
+        lost = 0;
+        if (!/[，。！？.!?]$/.test(out)) out += ch;
+        continue;
+      }
+      if (rnd() < k) {
+        if (lost >= 2 && out) out += '…';
+        lost = 0;
+        out += ch;
+      } else lost++;
+    }
+    if (lost >= 2 && out) out += '…';
+    // 短句在 keep<1 时可能随机全保留，强制漏掉中间一字，避免「发闷漏字」却显示完整原句
+    if (out.replace(/…/g, '') === clean && clean.length > 1) {
+      const mid = Math.floor(clean.length / 2);
+      out = clean.slice(0, mid) + '…' + clean.slice(mid + 1);
+    }
+    return out.trim() || '（几个模糊的音节）';
+  }
+
+  // 只算「某一个人」能看到/听到什么，避免全知
+  function perceptionFor(actor, actors, event, cfg, walls) {
+    const mp = mapOf(cfg);
+    const sight = [], hear = [];
+    const text = event && event.text ? event.text : '';
+    for (const b of actors) {
+      if (b.id === actor.id) continue;
+      const rm = roomAt(b.x, b.y, mp.roomRects);
+      sight.push({ name: b.name, room: rm, level: sightLevel(actor, b, cfg, walls || mp.walls) });
+      const d = hearDetail(b, actor, event, cfg, walls || mp.walls);
+      if (d.level !== 'none') {
+        d.name = b.name;
+        d.room = rm;
+        d.heard = fragmentText(text, d.keep, b.name + '->' + actor.name);
+      }
+      hear.push({ name: b.name, room: rm, level: d.level, score: d.score, keep: d.keep, heard: d.heard || '' });
+    }
+    return { sight, hear };
+  }
+
+  // 移动意图：模型在台词末尾写【接近:角色名】或【去:房间名】，由主窗在消息落地后执行
+  const MOVE_RE = /[【\[](?:移动|接近|走向|去)\s*[:：]\s*([^】\]]{1,30})[】\]]/g;
+  function stripMoveTags(text) {
+    const raw = String(text || '');
+    const re = new RegExp(MOVE_RE.source, 'g');
+    let intent = null, m;
+    while ((m = re.exec(raw)) !== null) {
+      const t = m[1].trim();
+      if (t) intent = { kind: 'auto', target: t };
+    }
+    return { text: raw.replace(MOVE_RE, '').trim(), intent };
+  }
+  // 在目标所在房间内随机挑一个能看清目标的合法落点；不穿墙、不与他人重叠
+  function planMove(mover, intent, actors, cfg, walls) {
+    const c = Object.assign({}, DEFAULT_CFG, cfg || {});
+    const mp = mapOf(c);
+    const ws = walls || mp.walls;
+    const RECTS = mp.roomRects;
+    const list = (actors || []).filter(a => a && a.id !== mover.id);
+    const targetName = String((intent && intent.target) || '').trim();
+    if (!targetName) return { ok:false, reason:'未指定移动目标' };
+    const targetActor = list.find(a => a.name === targetName);
+    const rect = RECTS.find(r => r[0] === targetName);
+    if (!targetActor && !rect) return { ok:false, reason:`房间里没有「${targetName}」` };
+    const focus = targetActor ? { x:targetActor.x, y:targetActor.y }
+      : { x:(rect[1]+rect[3])/2, y:(rect[2]+rect[4])/2 };
+    const roomName = targetActor ? roomAt(targetActor.x, targetActor.y, RECTS) : rect[0];
+    const r = RECTS.find(x => x[0] === roomName);
+    if (!r) return { ok:false, reason:'目标房间无效' };
+    const margin = 24, cands = [];
+    for (let x = r[1]+margin; x <= r[3]-margin; x += 22) {
+      for (let y = r[2]+margin; y <= r[4]-margin; y += 22) {
+        const dd = Math.hypot(x-focus.x, y-focus.y);
+        if (targetActor ? (dd < 44 || dd > 190) : (dd > 140)) continue;
+        if (list.some(a => Math.hypot(a.x-x, a.y-y) < 34)) continue;
+        const facing = Math.round((Math.atan2(focus.y-y, focus.x-x)*180/Math.PI + 360) % 360);
+        const probe = { x, y, facing };
+        if (targetActor && sightDetail(probe, targetActor, c, ws).level !== 'clear') continue;
+        if (roomAt(x, y, RECTS) !== roomName) continue;
+        cands.push({ x, y, room:roomName, facing, dFrom:Math.hypot(x-mover.x, y-mover.y) });
+      }
+    }
+    if (!cands.length) return { ok:false, reason:`「${targetName}」附近没有可站立的位置` };
+    const near = cands.filter(x => x.dFrom <= 520);
+    const pool = near.length ? near : cands;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    return { ok:true, x:pick.x, y:pick.y, room:pick.room, facing:pick.facing, target:targetName, targetActor:!!targetActor };
+  }
+
+  // 给某张地图的某个房间挑一个合法站位（避开家具、不越界）；换地图时用来安置旧角色和新加入的角色
+  // 确定性：同一 (mapId, room, i) 永远得到同一个点
+  function suggestSpot(mapId, roomName, i) {
+    const mp = getMap(mapId);
+    const rooms = mp.rooms;
+    const idx = Math.abs(Number(i) || 0);
+    const want = roomName && rooms.includes(roomName) ? roomName
+      : (rooms.includes('客厅') ? '客厅' : rooms[idx % rooms.length]);
+    const rect = mp.roomRects.find(r => r[0] === want) || mp.roomRects[0];
+    const rm = rect[0];
+    const x1 = rect[1] + 30, x2 = rect[3] - 30, y1 = rect[2] + 30, y2 = rect[4] - 30;
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+    const inFurniture = (x, y) => mp.furniture.some(f => f.room === rm && x >= f.x1 - 12 && x <= f.x2 + 12 && y >= f.y1 - 12 && y <= f.y2 + 12);
+    const offs = [[0,0],[-52,-34],[52,-34],[-52,34],[52,34],[0,50],[88,0],[-88,0],[0,-54]];
+    for (let k = 0; k < offs.length; k++) {
+      const o = offs[(idx + k) % offs.length];
+      const x = Math.round(Math.max(x1, Math.min(x2, cx + o[0])));
+      const y = Math.round(Math.max(y1, Math.min(y2, cy + o[1])));
+      if (!inFurniture(x, y) && roomAt(x, y, mp.roomRects) === rm) return { room: rm, x, y };
+    }
+    // 兜底：在房间内网格找第一个不在家具里的点
+    for (let y = y1; y <= y2; y += 26) {
+      for (let x = x1; x <= x2; x += 26) {
+        if (!inFurniture(x, y)) return { room: rm, x: Math.round(x), y: Math.round(y) };
+      }
+    }
+    return { room: rm, x: Math.round(cx), y: Math.round(cy) };
+  }
+
+  // 把角色适配到指定地图：房间已存在且坐标就在该房间内则不动；否则落到该房间（或客厅）的安全站位
+  function remapActorToMap(actor, mapId, index) {
+    const mp = getMap(mapId);
+    const a = actor || {};
+    const oldRoom = String(a.room || '');
+    const rooms = mp.rooms;
+    const fallback = rooms.includes('客厅') ? '客厅' : rooms[0];
+    const target = rooms.includes(oldRoom) ? oldRoom : fallback;
+    const x = Number(a.x), y = Number(a.y);
+    const posOk = Number.isFinite(x) && Number.isFinite(y) && roomAt(x, y, mp.roomRects) === target
+      && x >= 40 && x <= 960 && y >= 40 && y <= 580;
+    if (posOk) return { room: target, x: Math.round(x), y: Math.round(y), moved: false };
+    const spot = suggestSpot(mp.id, target, index || 0);
+    return { room: spot.room, x: spot.x, y: spot.y, moved: true };
+  }
+
+  // 从当前规则表自动生成给模型的发声标签协议：设置里增删改词后，模型自动同步
+  function buildProtocol(rules, mapId) {
+    const rs = (Array.isArray(rules) && rules.length ? rules : DEFAULT_RULES).filter(r => r.enabled !== false);
+    const roomList = getMap(mapId).rooms.join('/');
+    const lines = [
+      '【发声标签协议 · 生成台词时必须遵守】',
+      '用全角括号标签放在台词开头，控制音量与听话对象；标签不念出来、不解释其含义，不写标签即按（正常）处理。',
+    ];
+    for (const r of rs) {
+      lines.push(`- （${r.word}）：${r.note || '按规则改变声音传播范围'}`);
+    }
+    lines.push('- （某角色名）：定向对这个人说；与（悄悄话）/（耳语）连用则仅此人能听见内容。');
+    lines.push('- 隔墙、隔房间或远处的人只会听到断断续续的零星字，不要假设他们听清了你的话；你也无从得知谁没听见。');
+    lines.push('');
+    lines.push('【主动移动指令 · 每次发言都要先判断自己该不该挪地方，必须遵守】');
+    lines.push('- 有人叫你过去、叫你去某屋、或者你想走向/靠近某个人时：在台词末尾写【接近:对方的名字】，例如【接近:aser】。只写“来了/过去”不会移动，系统只认这个指令。');
+    lines.push(`- 想进某个房间（${roomList}）：写【去:房间名】，例如【去:${getMap(mapId).rooms.find(r => r !== '客厅') || getMap(mapId).rooms[0]}】。`);
+    lines.push('- 不想动就不写；每次发言最多一条，系统会替你找合法落点并真的挪过去，下一轮你的「你所在」和「视线」会更新。');
+    lines.push('- 写完指令不代表已经到了：本轮不能描写走过去之后看到的画面，只能说到“我过去”，等下一轮视野。');
+    return lines.join('\n');
+  }
+
+  const API = {
+    ROOMS, ROOM_RECTS, WALLS, DOORS, FURNITURE, DEFAULT_CFG, DEFAULT_RULES,
+    MAPS, MAP_LIST, DEFAULT_MAP, getMap, mapOf, suggestSpot, remapActorToMap,
+    segCross, roomAt, castRay, sightLevel, sightDetail, nearestFurniture, visibleFurniture, visualFor,
+    hearLevel, hearDetail, parseTags, stripTags, stripMoveTags, parseMoveIntent: stripMoveTags,
+    planMove, fragmentText, perceptionFor, buildProtocol,
+  };
+  root.HousePhysics = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

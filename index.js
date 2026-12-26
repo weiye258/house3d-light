@@ -1,0 +1,1435 @@
+/* 房屋状态锚定 (House State) · SillyTavern 扩展
+ * 房间 = 酒馆群聊；世界观提示词 + 单人视线/听觉感知 + （）标签规则引擎。
+ * 群聊下每个成员单独调 API 前（GROUP_MEMBER_DRAFTED）只注入「该角色自己」的感知行，
+ * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
+ */
+const MODULE = 'house-state';
+const VERSION = '1.34';
+const MANIFEST_VERSION = '1.34.0';
+const PROMPT_KEY = 'house-state-snapshot';
+const LORE_KEY = 'house-state-lore';
+const PROTOCOL_KEY = 'house-state-protocol';
+const LOG_ENDPOINT = '/api/plugins/house-state-log/perception';
+const IN_CHAT = 1;           // extension_prompt_types.IN_CHAT (SillyTavern 1.18)
+const ROLE_SYSTEM = 0;       // extension_prompt_roles.SYSTEM
+const GROUP_CHATS_URL = '/scripts/group-chats.js';
+const MAIN_URL = '../../../../script.js';
+
+const MANIFEST_URL = (() => {
+    try { return new URL('manifest.json', import.meta.url).href; }
+    catch (e) { return '/scripts/extensions/third-party/house-state/manifest.json'; }
+})();
+const HOUSE_URL = (() => {
+    try { return new URL('house.html?v=' + VERSION, import.meta.url).href; }
+    catch (e) { return '/scripts/extensions/third-party/house-state/house.html?v=' + VERSION; }
+})();
+
+let houseFrame = null;
+let housePopup = null;
+let uiMounted = false;
+let PHYS = null;
+
+async function phys() {
+    if (!PHYS) {
+        await import('./physics.js?v=' + VERSION);
+        PHYS = globalThis.HousePhysics;
+    }
+    return PHYS;
+}
+const P = () => PHYS || globalThis.HousePhysics;
+
+function ctxNow() {
+    try {
+        return window.SillyTavern && typeof window.SillyTavern.getContext === 'function'
+            ? window.SillyTavern.getContext() : null;
+    } catch (e) { return null; }
+}
+
+function store(ctx) {
+    const es = ctx && (ctx.extensionSettings || ctx.extension_settings);
+    if (!es) return null;
+    if (!es[MODULE] || typeof es[MODULE] !== 'object') es[MODULE] = { enabled: true, chats: {}, roomGroups: {}, lore: {} };
+    const s = es[MODULE];
+    if (!s.chats || typeof s.chats !== 'object') s.chats = {};
+    if (!s.roomGroups || typeof s.roomGroups !== 'object') s.roomGroups = {};
+    if (!s.lore || typeof s.lore !== 'object') s.lore = {};
+    return s;
+}
+
+// 即时落盘 + 同步指纹：替代 debounce，避免"用户改了但磁盘还是旧的"
+async function saveNow(ctx) {
+    let s = null;
+    try {
+        s = store(ctx);
+        if (s) {
+            const key = chatKey(ctx);
+            const st = s.chats && s.chats[key];
+            const lk = loreKey(ctx);
+            s.sync = {
+                ts: Date.now(),
+                version: VERSION,
+                key,
+                clock: st ? String(st.clock || '') : '',
+                actors: st && Array.isArray(st.actors) ? st.actors.length : 0,
+                loreKey: lk,
+                loreLen: s.lore && Object.prototype.hasOwnProperty.call(s.lore, lk) ? String(s.lore[lk] || '').length : 0,
+            };
+        }
+        if (ctx && typeof ctx.saveSettings === 'function') return await ctx.saveSettings();
+        const main = await import(MAIN_URL);
+        if (typeof main.saveSettings === 'function') return await main.saveSettings();
+    } catch (e) {
+        console.error('[house-state] saveSettings failed', e);
+    }
+}
+
+// 把任意 rejection reason 展开成可读文本：Error/stack、HTTP Response、普通对象、字符串
+function describeErr(err) {
+    if (err == null) return 'null';
+    if (typeof err === 'string') return err;
+    if (err instanceof Error || (err && err.stack)) {
+        const st = String(err.stack || '').trim();
+        if (st) return st;
+        return ((err.name ? err.name + ': ' : '') + (err.message || '')).trim() || String(err);
+    }
+    if (typeof err === 'object') {
+        if (typeof err.status === 'number') {
+            return 'HTTP ' + err.status + (err.statusText ? ' ' + err.statusText : '') + (err.url ? ' ' + err.url : '') + (err.message ? ' | ' + err.message : '');
+        }
+        try {
+            const seen = new WeakSet();
+            const j = JSON.stringify(err, (k, v) => {
+                if (typeof v === 'object' && v !== null) {
+                    if (seen.has(v)) return '[circular]';
+                    seen.add(v);
+                }
+                if (typeof v === 'string' && v.length > 300) return v.slice(0, 300) + '…';
+                return v;
+            });
+            if (j && j !== '{}') return j;
+        } catch (e) {}
+        try {
+            const keys = Object.keys(err);
+            if (keys.length) return keys.map(k => k + '=' + String(err[k]).slice(0, 200)).join('; ');
+        } catch (e) {}
+        try { return Object.prototype.toString.call(err) + ' ' + String(err); } catch (e) {}
+    }
+    return String(err);
+}
+
+function chatKey(ctx) {
+    if (!ctx) return 'default';
+    if (ctx.groupId) return 'group:' + String(ctx.groupId);
+    if (ctx.chatId) return 'chat:' + String(ctx.chatId);
+    if (ctx.characterId !== null && ctx.characterId !== undefined) {
+        const ch = ctx.characters && ctx.characters[ctx.characterId];
+        return 'char:' + String(ch ? (ch.name || ctx.characterId) : ctx.characterId);
+    }
+    return 'default';
+}
+
+// 酒馆 groups[].members 存的是角色卡文件名（如 "王秀兰.png"），不是 characters 数组下标。
+// 必须按 avatar 匹配角色卡，否则群成员永远解析成 0 人。
+function charByAvatar(ctx, file) {
+    if (!ctx || !Array.isArray(ctx.characters) || !file) return null;
+    const hit = ctx.characters.find(c => c && c.avatar === file);
+    if (hit) return hit;
+    const idx = Number(file);
+    return Number.isInteger(idx) && idx >= 0 && idx < ctx.characters.length ? ctx.characters[idx] : null;
+}
+
+function roster(ctx) {
+    const names = [];
+    if (ctx && ctx.name1) names.push(ctx.name1);
+    if (ctx && ctx.groupId && Array.isArray(ctx.groups)) {
+        const g = ctx.groups.find(x => x.id == ctx.groupId);
+        if (g && Array.isArray(g.members)) {
+            for (const m of g.members) {
+                const ch = charByAvatar(ctx, m);
+                if (ch && ch.name && !names.includes(ch.name)) names.push(ch.name);
+            }
+        }
+    }
+    if (ctx && Array.isArray(ctx.characters)) {
+        for (const ch of ctx.characters) {
+            if (ch && ch.name && !names.includes(ch.name)) names.push(ch.name);
+        }
+    }
+    return names;
+}
+
+function cards(ctx) {
+    const list = [];
+    const thumb = (file) => {
+        if (!file || file === 'none') return '';
+        try { return ctx.getThumbnailUrl ? ctx.getThumbnailUrl('avatar', file) : ''; }
+        catch (e) { return ''; }
+    };
+    const pushCard = (ch, inGroup) => {
+        if (!ch || !ch.name) return;
+        const idx = Array.isArray(ctx.characters) ? ctx.characters.indexOf(ch) : -1;
+        list.push({ id: idx >= 0 ? String(idx) : '', name: ch.name, avatar: thumb(ch.avatar), isUser: false, inGroup: !!inGroup });
+    };
+    const me = (ctx && ctx.name1) || '我';
+    list.push({ id: '', name: me, avatar: '', isUser: true, inGroup: false });
+    if (ctx && ctx.groupId && Array.isArray(ctx.groups)) {
+        const g = ctx.groups.find(x => x.id == ctx.groupId);
+        if (g && Array.isArray(g.members)) {
+            for (const m of g.members) pushCard(charByAvatar(ctx, m), true);
+        }
+    }
+    if (ctx && Array.isArray(ctx.characters)) {
+        ctx.characters.forEach((ch, idx) => {
+            if (ch && ch.name && !list.some(x => x.name === ch.name)) pushCard(ch, false);
+        });
+    }
+    return list;
+}
+
+function groupList(ctx) {
+    if (!ctx || !Array.isArray(ctx.groups)) return [];
+    return ctx.groups.map(g => ({
+        id: String(g.id), name: String(g.name || '未命名群聊'), chatId: String(g.chat_id || ''),
+        members: (Array.isArray(g.members) ? g.members : [])
+            .map(m => { const ch = charByAvatar(ctx, m); return ch && ch.name; }).filter(Boolean),
+        strategy: Number(g.activation_strategy ?? 0),
+    }));
+}
+
+function roomMap(ctx) {
+    const s = store(ctx);
+    if (!s) return {};
+    // 清理已被酒馆删掉的群聊映射
+    const ids = new Set(groupList(ctx).map(g => g.id));
+    let dirty = false;
+    for (const k of Object.keys(s.roomGroups)) {
+        if (!ids.has(String(s.roomGroups[k]))) { delete s.roomGroups[k]; dirty = true; }
+    }
+    if (dirty) { void saveNow(ctx); }
+    return s.roomGroups;
+}
+
+function getRules(ctx) {
+    const s = store(ctx);
+    const lib = P();
+    return (s && Array.isArray(s.rules) && s.rules.length) ? s.rules : (lib ? lib.DEFAULT_RULES : []);
+}
+function getMapId(ctx) {
+    const s = store(ctx);
+    const lib = P();
+    const raw = s && s.mapId ? String(s.mapId) : '';
+    if (lib && lib.getMap) return lib.getMap(raw).id;
+    return raw || 'house';
+}
+function getCfg(ctx) {
+    const s = store(ctx);
+    const lib = P();
+    const cfg = Object.assign({}, lib ? lib.DEFAULT_CFG : {}, (s && s.cfg) || {});
+    cfg.mapId = getMapId(ctx);
+    return cfg;
+}
+function loreKey(ctx) {
+    return chatKey(ctx);
+}
+function adoptLoreFromMemberChat(s, ctx, key) {
+    // 迁移旧数据：以前在世界观面板填的内容，可能落在单聊键 chat:<成员名> - <时间> 上
+    // （比如地图当时被顶回单聊王秀兰）。进入含该成员的群聊房间时认领过来，只在群聊键完全不存在时才做。
+    try {
+        if (!s || !s.lore || typeof s.lore !== 'object') return null;
+        if (!/^group:/.test(String(key))) return null;
+        if (Object.prototype.hasOwnProperty.call(s.lore, key)) return null;
+        const gid = String(key).slice(6);
+        const g = ((ctx && ctx.groups) || []).find(x => String(x.id) === gid);
+        const members = (g && Array.isArray(g.members) ? g.members : []).map(m => String(m).replace(/\.png$/i, ''));
+        if (!members.length) return null;
+        let found = '';
+        for (const k of Object.keys(s.lore)) {
+            if (!k.startsWith('chat:')) continue;
+            const base = k.slice(5);
+            if (members.some(m => m && base.startsWith(m + ' - '))) {
+                const v = String(s.lore[k] || '');
+                if (v.length > found.length) found = v;
+            }
+        }
+        if (!found) return null;
+        s.lore[key] = found;
+        return found;
+    } catch (e) { return null; }
+}
+function getLore(ctx) {
+    const s = store(ctx);
+    const key = loreKey(ctx);
+    // settings 里已存在该房间的键（哪怕主动清空成空串）就以它为准，
+    // 不再回退 localStorage，避免旧草稿把已清空的世界观"复活"或造成读/写不一致。
+    if (s && s.lore && key && Object.prototype.hasOwnProperty.call(s.lore, key)) {
+        return String(s.lore[key] || '');
+    }
+    const adopted = adoptLoreFromMemberChat(s, ctx, key);
+    if (adopted !== null) {
+        try { void saveNow(ctx); } catch (e) {}
+        return adopted;
+    }
+    let v = '';
+    if (key) {
+        try { v = String(localStorage.getItem('house-state:lore:' + key) || ''); } catch (e) {}
+    }
+    return v;
+}
+
+function defaultState(ctx) {
+    const cs = cards(ctx);
+    const me = cs[0] || { name: '我' };
+    const bot = cs.find(c => !c.isUser) || { name: '角色' };
+    const lib = P();
+    const mapId = getMapId(ctx);
+    const s1 = (lib && lib.suggestSpot) ? lib.suggestSpot(mapId, '客厅', 0) : { room: '客厅', x: 210, y: 190 };
+    const s2 = (lib && lib.suggestSpot) ? lib.suggestSpot(mapId, '厨房', 1) : { room: '厨房', x: 620, y: 130 };
+    return {
+        clock: '20:30',
+        actors: [
+            { id: 'a1', name: me.name, cardId: me.id, avatar: me.avatar, room: s1.room, x: s1.x, y: s1.y, facing: 20 },
+            { id: 'a2', name: bot.name, cardId: bot.id, avatar: bot.avatar, room: s2.room, x: s2.x, y: s2.y, facing: 200 },
+        ],
+    };
+}
+
+function getState(ctx) {
+    const s = store(ctx);
+    if (!s) return defaultState(ctx);
+    const key = chatKey(ctx);
+    if (!s.chats[key]) s.chats[key] = defaultState(ctx);
+    const st = s.chats[key];
+    // 当前地图变了（或旧存档坐标不合法）时，把角色坐标适配到这张地图的几何里
+    const lib = P();
+    if (lib && lib.remapActorToMap && Array.isArray(st.actors)) {
+        const mapId = getMapId(ctx);
+        let moved = 0;
+        st.actors = st.actors.map((a, i) => {
+            const pos = lib.remapActorToMap(a, mapId, i);
+            if (!pos.moved) return a;
+            moved++;
+            return Object.assign({}, a, { room: pos.room, x: pos.x, y: pos.y });
+        });
+        if (moved) void saveNow(ctx);
+    }
+    return st;
+}
+
+function saveState(ctx, state) {
+    const s = store(ctx);
+    if (!s) return;
+    s.chats[chatKey(ctx)] = state;
+    void saveNow(ctx);
+}
+
+function normActor(a, mapId) {
+    const lib = P();
+    const mid = mapId || getMapId(ctxNow());
+    const mp = lib && lib.getMap ? lib.getMap(mid) : null;
+    const rooms = mp ? mp.rooms : (lib ? lib.ROOMS : ['客厅']);
+    return {
+        id: String(a.id || Math.random().toString(36).slice(2, 8)),
+        name: String(a.name || '未命名').trim().slice(0, 40),
+        cardId: a.cardId === undefined || a.cardId === null ? '' : String(a.cardId),
+        avatar: String(a.avatar || '').slice(0, 300),
+        room: rooms.includes(a.room) ? a.room : rooms[0],
+        x: Math.round(Math.max(40, Math.min(960, Number(a.x ?? 240) || 240))),
+        y: Math.round(Math.max(40, Math.min(580, Number(a.y ?? 180) || 180))),
+        facing: Math.round(((Number(a.facing ?? 0) || 0) % 360 + 360) % 360),
+    };
+}
+
+// 切换地图：把当前房间的角色位置适配到新地图几何（房间名兼容则保留该房间，否则回落到客厅安全站位）
+function remapStateToMap(state, mapId) {
+    const lib = P();
+    if (!state || !Array.isArray(state.actors)) return 0;
+    let moved = 0;
+    if (lib && lib.remapActorToMap) {
+        state.actors = state.actors.map((a, i) => {
+            const pos = lib.remapActorToMap(a, mapId, i);
+            if (pos.moved) moved++;
+            return Object.assign({}, a, { room: pos.room, x: pos.x, y: pos.y });
+        });
+    }
+    return moved;
+}
+
+// 从当前聊天最后一条消息解析本次发声事件（音量/传播/定向目标）
+function lastSpeech(ctx) {
+    const lib = P();
+    if (!lib || !ctx || !Array.isArray(ctx.chat)) return null;
+    let last = null;
+    for (let i = ctx.chat.length - 1; i >= 0; i--) {
+        const m = ctx.chat[i];
+        if (m && !m.is_system && m.mes) { last = m; break; }
+    }
+    if (!last) return null;
+    const stripped = lib.stripMoveTags(last.mes);
+    const parsed = lib.parseTags(stripped.text, getRules(ctx), roster(ctx));
+    return Object.assign({ speaker: String(last.name || ''), text: stripped.text, cleanText: lib.stripTags(stripped.text), moveIntent: stripped.intent },
+        parsed.effective, { targetNames: parsed.targetNames, rulesApplied: parsed.rulesApplied, unknownTags: parsed.unknownTags });
+}
+
+// 只构造「actorName 这个人」能看见/听见的快照，杜绝全知
+function buildSnapshot(state, actorName, ctx, speech) {
+    const lib = P();
+    if (!lib) return '[空间事实：物理引擎尚未加载，暂不注入视野]';
+    const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+    const me = actors.find(a => a.name === actorName) || null;
+    const cfg = getCfg(ctx);
+    const lines = [
+        `[空间事实 · 时钟 ${String(state.clock || '--:--').slice(0, 16)}]`,
+        `在场角色：${actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
+        `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声。`,
+    ];
+    lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
+    if (me) {
+        const v = lib.visualFor ? lib.visualFor(me, actors, cfg) : { sight: lib.perceptionFor(me, actors, speech, cfg).sight, furniture: [] };
+        const sight = (v.sight || []).map(s =>
+            s.level === 'clear' ? `清晰看见<${s.name}>(${s.room}${s.anchor ? '·' + s.anchor + '旁' : ''})` :
+            s.level === 'silhouette' ? `透过磨砂玻璃看见<${s.name}>的轮廓(${s.room})` : null
+        ).filter(Boolean);
+        const blind = (v.sight || []).filter(s => s.level === 'none').map(s => s.name);
+        const furn = (v.furniture || []).slice(0, 4);
+        let furnLine = furn.length ? furn.join('；') : '';
+        if ((v.sight || []).some(s => s.level === 'silhouette') && !furn.some(x => x.includes('经门洞'))) {
+            furnLine = furnLine ? furnLine + '；隔磨砂玻璃仅见人影与光亮，无法辨认陈设' : '隔磨砂玻璃仅见人影与光亮，无法辨认陈设';
+        }
+        // 一句话只有一个声源：只对最后发言者计算听觉，不把其他角色当成同时在说话
+        const src = speech && speech.speaker ? actors.find(a => a.name === speech.speaker) : null;
+        let hearLine = '无', heardLine = '';
+        if (src && src.name !== me.name) {
+            const d = lib.hearDetail(src, me, speech, cfg);
+            if (d.level !== 'none') {
+                const heard = lib.fragmentText(speech.text, d.keep, src.name + '->' + me.name);
+                const q = d.level === 'clear' ? '完整' : d.level === 'muffled' ? '发闷漏字' : '只剩零星残字';
+                hearLine = d.level === 'clear' ? `听清<${src.name}>` : `隐约听见<${src.name}>(${q})`;
+                heardLine = `你听见<${src.name}>的话（${q}）：「${heard}」`;
+                if (speech.rulesApplied.length) {
+                    heardLine += `\n这句话的发声方式：${speech.rulesApplied.join(' + ')}${speech.targetNames.length ? '；定向对象：' + speech.targetNames.join('、') : ''}`;
+                }
+            }
+        }
+        // 当前角色的视野放在本轮上下文的最后一段
+        const ownRoom = (lib.roomAt ? lib.roomAt(me.x, me.y, lib.getMap ? lib.getMap(cfg.mapId).roomRects : undefined) : '') || me.room;
+        const ownAnchor = lib.nearestFurniture ? lib.nearestFurniture(me, cfg) : null;
+        lines.push(`[你 = <${me.name}> 此刻的视野 · 只属于你 · 本轮最后追加]`);
+        lines.push(`你所在：${ownRoom}${ownAnchor ? '·' + ownAnchor + '旁' : ''}`);
+        lines.push(`视线：${sight.length ? sight.join('、') : '无清晰目标'}${blind.length ? '；看不到[' + blind.join('、') + ']' : ''}`);
+        if (furnLine) lines.push(`可见陈设：${furnLine}`);
+        lines.push(`听觉：${hearLine}`);
+        if (heardLine) lines.push(heardLine);
+    } else {
+        const nm = String(actorName || '').trim();
+        const names = actors.map(a => a.name).join('、') || '无';
+        lines.push(nm
+            ? `[单聊未绑定房间：当前角色卡 <${nm}> 不在本房间角色（${names}）里，没有你的独占视野。请先在副屏顶部「房间（群聊）」里选择已绑定的群聊再发消息。]`
+            : `[未指定房间角色：本房间角色为（${names}）。群聊下会按发言角色逐个注入；单聊请先在副屏顶部「房间（群聊）」选已绑定的群聊。]`);
+    }
+    return lines.join('\n');
+}
+
+// 玩家全知视图：逐角色一行，只列「该角色能看到 / 听到什么」
+function buildOverview(state, ctx, speech) {
+    const lib = P();
+    if (!lib) return [];
+    const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+    const cfg = getCfg(ctx);
+    const src = speech && speech.speaker ? actors.find(a => a.name === speech.speaker) : null;
+    return actors.map((a) => {
+        const v = lib.visualFor ? lib.visualFor(a, actors, cfg) : { sight: lib.perceptionFor(a, actors, speech, cfg).sight };
+        const sight = (v.sight || []).map(s =>
+            s.level === 'clear' ? `看见<${s.name}>(${s.room}${s.anchor ? '·' + s.anchor + '旁' : ''}${s.via === 'door' ? '·门洞' : ''})` :
+            s.level === 'silhouette' ? `轮廓<${s.name}>(${s.room})` : null
+        ).filter(Boolean).join('、') || '无';
+        let hear = '无';
+        if (src && src.name !== a.name) {
+            const d = lib.hearDetail(src, a, speech, cfg);
+            if (d.level !== 'none') {
+                const heard = lib.fragmentText(speech.text, d.keep, src.name + '->' + a.name);
+                hear = d.level === 'clear' ? `听清<${src.name}>：「${heard}」`
+                    : d.level === 'muffled' ? `闷声漏字<${src.name}>「${heard}」`
+                    : `残字<${src.name}>「${heard}」`;
+            }
+        }
+        return `<${a.name}> 视线：${sight} ｜ 听觉：${hear}`;
+    });
+}
+
+// 把精简的逐角色感知摘要打到酒馆后台 cmd（不发送世界观、预设或完整上下文）
+let reportTimer = null;
+let pendingReport = null;
+let pendingMoveNote = '';
+function reportPerception(ctx, state, speech) {
+    pendingReport = { ctx, state, speech };
+    if (reportTimer) return;
+    reportTimer = setTimeout(() => {
+        reportTimer = null;
+        const cur = pendingReport;
+        pendingReport = null;
+        if (!cur || !cur.ctx) return;
+        const lib = P();
+        const lines = buildOverview(cur.state, cur.ctx, cur.speech);
+        if (pendingMoveNote) { lines.unshift(pendingMoveNote); pendingMoveNote = ''; }
+        if (cur.speech && cur.speech.speaker) {
+            lines.unshift(`发言 <${cur.speech.speaker}>（${cur.speech.rulesApplied.join('+') || '正常'}）：「${lib ? lib.stripTags(cur.speech.text).slice(0, 140) : ''}」`);
+        }
+        const g = cur.ctx.groupId ? groupList(cur.ctx).find(x => x.id === String(cur.ctx.groupId)) : null;
+        try {
+            fetch(LOG_ENDPOINT, {
+                method: 'POST',
+                headers: Object.assign({ 'Content-Type': 'application/json' }, cur.ctx.getRequestHeaders ? cur.ctx.getRequestHeaders() : {}),
+                body: JSON.stringify({ room: g ? g.name : '单聊', lines }),
+            }).catch(() => {});
+        } catch (e) {}
+    }, 260);
+}
+
+// 模型在台词末尾写【接近:角色名】/【去:房间名】后，随机挑一个能看见目标的合法落点执行
+const handledMessages = new WeakSet();
+function applyMoveIntent(ctx, message) {
+    if (!message || typeof message !== 'object' || handledMessages.has(message)) return false;
+    handledMessages.add(message);
+    try { return applyMoveIntentInner(ctx, message); }
+    catch (e) { reportError('applyMoveIntent', e); return false; }
+}
+function applyMoveIntentInner(ctx, message) {
+    const lib = P();
+    if (!lib || !ctx || !Array.isArray(ctx.chat)) return false;
+    const stripped = lib.stripMoveTags(message.mes);
+    if (!stripped.intent) return false;
+    const state = getState(ctx);
+    const actors = (state.actors || []).map(normActor);
+    const mover = actors.find(a => a.name === String(message.name || ''));
+    if (!mover) return false;
+    const plan = lib.planMove(mover, stripped.intent, actors, getCfg(ctx));
+    if (!plan.ok) {
+        pendingMoveNote = `[移动未执行] <${mover.name}> 想【${stripped.intent.target}】：${plan.reason}`;
+        reportPerception(ctx, state, lastSpeech(ctx));
+        return false;
+    }
+    const beforeRoom = mover.room;
+    mover.x = plan.x; mover.y = plan.y; mover.room = plan.room; mover.facing = plan.facing;
+    state.actors = actors;
+    saveState(ctx, state);
+    pendingMoveNote = `[移动已执行] <${mover.name}> 从${beforeRoom}移至${plan.room}(${plan.x},${plan.y})，面向【${plan.target}】`;
+    syncPromptFor(null);
+    refreshPreview();
+    pushToViews(ctx, state);
+    reportPerception(ctx, state, lastSpeech(ctx));
+    return true;
+}
+
+// 历史遮蔽：酒馆群聊会把整份聊天记录原文发给每个成员，模型因此看得到自己「听不到」的话。
+// 在请求发出前（CHAT_COMPLETION_PROMPT_READY）把当前成员听不到 / 只听到残字的他人消息
+// 替换成他实际听到的样子；只改内存里即将发出的 messages，不动群聊记录与界面。
+// 用不可见标记 U+2063 保证重复触发时幂等。
+const MASK_MARK = '\u2063';
+let draftedName = '';
+// 诊断：把最终发往 API 的 messages 概况落盘到 settings.lastPrompt，
+// 用来定位「400 Empty input messages」这类问题（是 messages 真为空，还是被裁光/被过滤）。
+function diagPrompt(tag, arr) {
+    try {
+        const ctx = ctxNow();
+        if (!ctx) return;
+        const a = Array.isArray(arr) ? arr : [];
+        const s = store(ctx);
+        if (!s) return;
+        const roles = {};
+        for (const m of a) { const r = (m && m.role) || 'none'; roles[r] = (roles[r] || 0) + 1; }
+        s.lastPrompt = {
+            ts: Date.now(),
+            version: VERSION,
+            tag: String(tag || ''),
+            n: a.length,
+            roles,
+            chatLen: Array.isArray(ctx.chat) ? ctx.chat.length : -1,
+            groupId: String(ctx.groupId || ''),
+            name2: String(ctx.name2 || ''),
+            draft: String(draftedName || ''),
+            sample: a.slice(0, 8).map(m => ({
+                r: m && m.role,
+                c: String((m && typeof m.content === 'string') ? m.content : JSON.stringify(m && m.content || '')).slice(0, 70),
+            })),
+        };
+        void saveNow(ctx);
+    } catch (e) { /* 诊断失败不能影响生成 */ }
+}
+// 流程打点：每轮发送后各阶段（发送→起草→prompt→收到→结束）的时间戳落到 settings.lastFlow，
+// 用来判断「发了消息但没生成」是卡在哪一步（哪个点没来）。sent 会重置整轮。
+function flowMark(name, extra) {
+    try {
+        const ctx = ctxNow();
+        if (!ctx) return;
+        const s = store(ctx);
+        if (!s) return;
+        const f = (name === 'sent') ? {} : (s.lastFlow || {});
+        f[name] = Date.now();
+        if (extra && typeof extra === 'object') Object.assign(f, extra);
+        s.lastFlow = f;
+        void saveNow(ctx);
+    } catch (e) { /* 诊断失败不影响生成 */ }
+}
+function maskChatHistory(chat, ctx, meName) {
+    try {
+        const lib = P();
+        if (!lib || !Array.isArray(chat) || !ctx || !ctx.groupId) return 0;
+        const s = store(ctx);
+        if (s && s.enabled === false) return 0;
+        const state = getState(ctx);
+        const actors = (Array.isArray(state.actors) ? state.actors : []).map(normActor);
+        const me = actors.find(a => a.name === meName);
+        if (!me) return 0;
+        const cfg = getCfg(ctx);
+        const rules = getRules(ctx);
+        const names = Array.from(new Set([...actors.map(a => a.name), ...roster(ctx)]));
+        const playerName = String(ctx.name1 || '我');
+        // 只处理能明确对应到聊天记录的消息：先精确匹配原文，避免误伤人设/系统提示等无前缀文本
+        const exact = new Map();
+        if (Array.isArray(ctx.chat)) {
+            for (const c of ctx.chat) {
+                if (!c || c.is_system || !c.mes) continue;
+                const mes = String(c.mes).replace(/\r/g, '');
+                const nm = String(c.name || '');
+                if (nm) exact.set((nm + ': ' + mes).trim(), c);
+                exact.set(mes.trim(), c);
+            }
+        }
+        let masked = 0;
+        for (const m of chat) {
+            if (!m || typeof m.content !== 'string' || m.role === 'system') continue;
+            if (m.content.includes(MASK_MARK)) continue;
+            let prefix = '', body = m.content, speaker = '', isPlayer = false;
+            const rec = exact.get(m.content.trim());
+            if (rec) {
+                isPlayer = !!rec.is_user;
+                speaker = String(rec.name || (rec.is_user ? playerName : ''));
+                if (speaker) {
+                    const head = body.startsWith(speaker + ': ') ? speaker + ': '
+                        : body.startsWith(speaker + '：') ? speaker + '：' : '';
+                    if (head) body = body.slice(head.length).replace(/^\s+/, '');
+                }
+            } else {
+                // 退回：带群成员名字前缀的消息（长消息被截断时原文对不上，只能靠前缀认人）
+                const pm = /^([^:\n]{1,32})[:：]\s?/.exec(body);
+                if (!pm) continue;
+                const cand = pm[1].trim();
+                if (!names.includes(cand)) continue;
+                speaker = cand; prefix = pm[0]; body = body.slice(pm[0].length);
+                isPlayer = cand === playerName;
+            }
+            if (!speaker) continue;
+            const stripped = lib.stripMoveTags(body);
+            const lead = prefix || (speaker + ': ');
+            // 玩家（我）就在场，自己/玩家的话永远不该被遮蔽，只剥移动指令
+            if (isPlayer || speaker === playerName || speaker === me.name) {
+                // 自己的话：原文保留，只剥掉给系统看的移动指令
+                if (stripped.text !== body) m.content = lead + stripped.text;
+                continue;
+            }
+            const src = actors.find(a => a.name === speaker);
+            if (!src) {
+                m.content = lead + `（${speaker}不在场，你听不见这句话）` + MASK_MARK;
+                masked++;
+                continue;
+            }
+            const parsed = lib.parseTags(stripped.text, rules, names);
+            const ev = Object.assign({ speaker, text: stripped.text, cleanText: lib.stripTags(stripped.text) }, parsed.effective,
+                { targetNames: parsed.targetNames, rulesApplied: parsed.rulesApplied });
+            const d = lib.hearDetail(src, me, ev, cfg);
+            if (d.level === 'none') {
+                m.content = lead + '（这句话你听不见，只有隐约的说话声）' + MASK_MARK;
+                masked++;
+            } else if (d.level === 'clear') {
+                if (stripped.text !== body) m.content = lead + stripped.text;
+            } else {
+                const heard = lib.fragmentText(stripped.text, d.keep, src.name + '->' + me.name);
+                m.content = lead + '「' + heard + '」（听不清）' + MASK_MARK;
+                masked++;
+            }
+        }
+        return masked;
+    } catch (e) { reportError('maskChatHistory', e); return 0; }
+}
+
+// 群聊谁接话：酒馆 NATURAL 模式自带「提到谁谁回答」，但点名用 extractAllWords（/\b\w+\b/ 只认 ASCII），
+// 纯中文名永远抽不到词；而且它只是「被点名的人必回」，其他人仍按 talkativeness 掷骰，不是只让被点的接；
+// 另外用户消息进 Generate 时 textarea 已清空，isUserInput=false → 上一位说话者会被 ban。
+// 在用户发送时按「自然提到角色名（或角色卡 别称/别名/昵称 里的称呼）/ （角色名）标签 / 广播」接管：
+// 临时调整在场成员的 talkativeness 与 allow_self_responses（只改内存，生成结束立刻还原）——
+// 点到一个/多个人 → 只让被点的接；谁都没点到 → 广播，在场全员接。
+function cardAliases(ch) {
+    const out = [];
+    try {
+        if (!ch) return out;
+        const desc = String(ch.description || (ch.data && ch.data.description) || '');
+        const re = /(?:别称|别名|昵称|称呼|小名)\s*[:：]\s*([^\n\r]+)/g;
+        let m;
+        while ((m = re.exec(desc))) {
+            for (const w of m[1].split(/[，,、\/|;；\s]+/)) {
+                const a = String(w || '').trim().replace(/^[「『“"（(【\[]+|[」』”"）)】\]]+$/g, '');
+                if (a && a.length <= 8 && a !== String(ch.name || '') && !out.includes(a)) out.push(a);
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+let turnBackup = null;
+let turnTimer = null;
+function restoreTurn() {
+    if (!turnBackup) return;
+    const b = turnBackup;
+    turnBackup = null;
+    if (turnTimer) { clearTimeout(turnTimer); turnTimer = null; }
+    try {
+        if (b.group) b.group.allow_self_responses = b.allowSelf;
+        for (const it of b.chars) it.ch.talkativeness = it.old;
+    } catch (e) {}
+}
+function armGroupTurn(ctx) {
+    try {
+        const lib = P();
+        const s = store(ctx);
+        if (s && s.enabled === false) return;
+        if (!lib || !ctx || !ctx.groupId) return;
+        restoreTurn();
+        const g = (ctx.groups || []).find(x => String(x.id) === String(ctx.groupId));
+        if (!g || !Array.isArray(g.members)) return;
+        if (Number(g.activation_strategy ?? 0) !== 0) return; // 仅 NATURAL 策略需要接管
+        const chars = ctx.characters || [];
+        const disabled = Array.isArray(g.disabled_members) ? g.disabled_members : [];
+        const enabled = g.members.filter(m => !disabled.includes(m));
+        const idxOk = enabled.map(m => chars.findIndex(c => c && c.avatar === m)).filter(i => i >= 0);
+        if (!idxOk.length) return;
+        const actors = (getState(ctx).actors || []).map(normActor);
+        const hist = Array.isArray(ctx.chat) ? ctx.chat : [];
+        let last = null;
+        for (let i = hist.length - 1; i >= 0; i--) { const m = hist[i]; if (m && !m.is_system) { last = m; break; } }
+        const text = last ? lib.stripMoveTags(String(last.mes || '')).text : '';
+        const parsed = lib.parseTags(text, getRules(ctx), actors.map(a => a.name));
+        const named = new Set(parsed.targetNames || []);
+        const present = new Set(actors.map(a => a.name));
+        // 角色名 + 角色卡里的别称，出现在正文任意位置就算点名（不需要加括号）
+        const aliases = new Map();
+        for (const i of idxOk) {
+            const ch = chars[i];
+            if (ch && ch.name) aliases.set(String(ch.name), cardAliases(ch));
+        }
+        const mentioned = [];
+        for (const a of actors) {
+            if (!present.has(a.name)) continue;
+            const cands = [a.name].concat(aliases.get(a.name) || []);
+            if (cands.some(w => w && text.includes(w))) {
+                if (!named.has(a.name)) mentioned.push(a.name);
+                named.add(a.name);
+            }
+        }
+        let targets = idxOk.filter(i => named.has(String(chars[i].name || '')) && present.has(String(chars[i].name || '')));
+        const namedTargets = targets.slice();
+        if (!targets.length) targets = idxOk; // 无点名 / 点名对象不在场 → 广播：在场全员
+        // 诊断：最近一次「谁接话」的判定，落到 settings.lastTurn
+        try {
+            if (s) {
+                s.lastTurn = {
+                    ts: Date.now(), text: text.slice(0, 80),
+                    mentioned: mentioned.slice(0, 8),
+                    byTag: Array.from(parsed.targetNames || []).slice(0, 8),
+                    targets: namedTargets.map(i => String(chars[i].name || '')),
+                    broadcast: namedTargets.length === 0,
+                };
+                void saveNow(ctx);
+            }
+        } catch (e) {}
+        const backup = { group: g, allowSelf: g.allow_self_responses === true, chars: [] };
+        for (const i of idxOk) backup.chars.push({ ch: chars[i], old: chars[i].talkativeness });
+        turnBackup = backup;
+        g.allow_self_responses = true; // 解除「上一位说话者被 ban」，点名对象刚说过也能接
+        for (const i of idxOk) chars[i].talkativeness = targets.includes(i) ? 1 : 0;
+        turnTimer = setTimeout(restoreTurn, 30000);
+    } catch (e) { reportError('armGroupTurn', e); }
+}
+
+function syncPromptFor(actorName) {
+    const ctx = ctxNow();
+    if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return '';
+    const s = store(ctx);
+    if (s && s.enabled === false) {
+        ctx.setExtensionPrompt(PROMPT_KEY, '', IN_CHAT, 0, false, ROLE_SYSTEM);
+        ctx.setExtensionPrompt(LORE_KEY, '', IN_CHAT, 2, false, ROLE_SYSTEM);
+        ctx.setExtensionPrompt(PROTOCOL_KEY, '', IN_CHAT, 1, false, ROLE_SYSTEM);
+        return '';
+    }
+    const state = getState(ctx);
+    const speech = lastSpeech(ctx);
+    // 群聊下只有 GROUP_MEMBER_DRAFTED 指定成员时才写视野；其余时刻清空，杜绝串味
+    const text = (ctx.groupId && !actorName) ? '' : buildSnapshot(state, actorName, ctx, speech);
+    const lore = getLore(ctx);
+    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx)) : '';
+    try {
+        ctx.setExtensionPrompt(PROMPT_KEY, text, IN_CHAT, 0, false, ROLE_SYSTEM);
+        ctx.setExtensionPrompt(PROTOCOL_KEY, protocol, IN_CHAT, 1, false, ROLE_SYSTEM);
+        ctx.setExtensionPrompt(LORE_KEY, lore ? `[本房间世界观 / 剧本设定]\n${lore}` : '', IN_CHAT, 2, false, ROLE_SYSTEM);
+    } catch (e) { console.error('[house-state] setExtensionPrompt failed', e); }
+    return text;
+}
+
+// 设置面板只读预览：与本插件实际发出的三条注入完全一致
+function injectedBundle(ctx) {
+    const lore = getLore(ctx);
+    const protocol = P() ? P().buildProtocol(getRules(ctx), getMapId(ctx)) : '';
+    const snap = buildSnapshot(getState(ctx), ctx && !ctx.groupId ? (ctx.name2 || null) : null, ctx, lastSpeech(ctx));
+    return [
+        `[LORE_KEY 世界观 · IN_CHAT depth=2]\n${lore || '（本房间尚未填写世界观）'}`,
+        protocol ? `[PROTOCOL_KEY 发声协议 · IN_CHAT depth=1]\n${protocol}` : '',
+        `[PROMPT_KEY 空间感知 · IN_CHAT depth=0]\n${snap}`,
+    ].filter(Boolean).join('\n\n');
+}
+
+function refreshPreview() {
+    const prev = document.getElementById('house-state-preview');
+    if (prev) prev.value = injectedBundle(ctxNow());
+}
+
+function postToViews(payload) {
+    try { if (houseFrame && houseFrame.contentWindow) houseFrame.contentWindow.postMessage(payload, location.origin); } catch (e) {}
+    try { if (housePopup && !housePopup.closed) housePopup.postMessage(payload, location.origin); } catch (e) {}
+}
+
+// 记住上次聊的群聊：页面重载后酒馆会回到单聊/欢迎页，这里让插件能自动切回去
+function rememberLastGroup(ctx) {
+    if (!ctx) return;
+    const gid = String(ctx.groupId || '');
+    if (!gid) return;
+    const s = store(ctx);
+    if (s && String(s.lastGroupId || '') !== gid) { s.lastGroupId = gid; void saveNow(ctx); }
+}
+
+// 进群聊：酒馆 openGroupById 在保存中/生成中会静默 return false，这里重试并按真实 groupId 判定成败
+async function openGroupRobust(rawGid) {
+    const gid = String(rawGid || '');
+    if (!gid) return false;
+    const c0 = ctxNow();
+    if (c0 && String(c0.groupId || '') === gid) return true;
+    if (c0 && Array.isArray(c0.groups) && !c0.groups.some(g => String(g.id) === gid)) return false;
+    let mod = null;
+    try { mod = await import(GROUP_CHATS_URL); } catch (e) { reportError('openGroupRobust.import', e); return false; }
+    for (let i = 0; i < 8; i++) {
+        try { await mod.openGroupById(gid); } catch (e) { reportError('openGroupRobust.open', e); }
+        const c = ctxNow();
+        if (c && String(c.groupId || '') === gid) return true;
+        await new Promise(r => setTimeout(r, 400));
+    }
+    return false;
+}
+
+// 选「上次聊的群」：问服务端要最新 date_last_chat（内存里的 groups 可能过期：只重载副屏时主窗没刷新）
+// 优先 lastGroupId；但若别群比它更新（最近真聊过），以更新的为准，避免被误记的群钉死
+async function pickRestoreGroupId(ctx, preferred) {
+    let arr = null;
+    try {
+        const res = await fetch('/api/groups/all', {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, ctx.getRequestHeaders ? ctx.getRequestHeaders() : {}),
+            body: '{}',
+        });
+        if (res.ok) arr = await res.json();
+    } catch (e) {}
+    const list = Array.isArray(arr) ? arr : (Array.isArray(ctx.groups) ? ctx.groups : []);
+    const withT = list.filter(g => g && g.id);
+    let newest = null;
+    for (const g of withT) {
+        const t = Number(g.date_last_chat) || 0;
+        if (t > 0 && (!newest || t > (Number(newest.date_last_chat) || 0))) newest = g;
+    }
+    const pref = preferred ? withT.find(g => String(g.id) === String(preferred)) : null;
+    if (pref && newest && String(newest.id) !== String(pref.id)
+        && Number(newest.date_last_chat) > Number(pref.date_last_chat || 0)) {
+        return String(newest.id);
+    }
+    if (pref) return String(pref.id);
+    if (newest) return String(newest.id);
+    return String(preferred || '');
+}
+
+// 页面（重）载后默认加载上次聊的那个群聊；用户主动切到单聊后不会强行拉回。
+// 注意：酒馆自己的 RA_autoloadchat()（RossAscends-mods.js）会在启动完成后异步选中 last active_character，
+// 若它比我们晚完成，会把刚切好的群聊又顶回单聊 → 地图历史聊天记录空白。
+// 所以在启动窗口内（默认 60s）持续看守：只要没有被用户操作过（pointerdown/keydown），
+// 被顶回单聊就再切回目标群聊，直到稳定或用户接管。
+let restoreTried = false, restoreAttempts = 0;
+let restoreTargetId = '';
+let restoreBusy = false, restoreRetries = 0;
+let bootAt = Date.now();
+let userActed = false;
+try {
+    // 只有用户真的点了角色/群聊列表、在输入框里操作，才算「用户接管」；
+    // 点空白处、滚页面不会打断启动时的群聊恢复
+    window.addEventListener('pointerdown', (ev) => {
+        try {
+            const el = ev.target;
+            if (el && el.closest && el.closest('#rm_print_characters_block, #rm_group_blocks, #right-nav-panel, #send_form')) userActed = true;
+        } catch (e) {}
+    }, true);
+    window.addEventListener('keydown', (ev) => {
+        try {
+            const el = ev.target;
+            if (el && el.closest && el.closest('#send_textarea, #send_form')) userActed = true;
+        } catch (e) {}
+    }, true);
+} catch (e) {}
+async function ensureRestoredGroup(reason) {
+    if (restoreBusy || !restoreTargetId || userActed) return;
+    if (Date.now() - bootAt > 60000) return;
+    const c = ctxNow();
+    if (!c) return;
+    if (String(c.groupId || '') === restoreTargetId) return;
+    if (restoreRetries >= 6) return;
+    restoreRetries++;
+    restoreBusy = true;
+    try {
+        const ok = await openGroupRobust(restoreTargetId);
+        if (ok) {
+            const c2 = ctxNow();
+            rememberLastGroup(c2);
+            pushToViews(c2, getState(c2));
+            void saveNow(c2);
+            try { const st = store(c2NowSafe()); if (st) { st.lastRestore = { ts: Date.now(), ok: true, gid: restoreTargetId, reason: String(reason || ''), retries: restoreRetries }; void saveNow(c2NowSafe()); } } catch (e) {}
+        } else {
+            try { const st = store(c2NowSafe()); if (st) { st.lastRestore = { ts: Date.now(), ok: false, gid: restoreTargetId, reason: String(reason || ''), retries: restoreRetries }; void saveNow(c2NowSafe()); } } catch (e) {}
+        }
+    } finally { restoreBusy = false; }
+}
+function c2NowSafe() { try { return ctxNow(); } catch (e) { return null; } }
+async function restoreLastGroup() {
+    if (restoreTried) return;
+    const ctx = ctxNow();
+    if (!ctx) return;
+    const s = store(ctx);
+    if (!s || s.enabled === false) { restoreTried = true; return; }
+    if (ctx.groupId) { restoreTried = true; restoreTargetId = String(ctx.groupId); rememberLastGroup(ctx); return; }
+    if (!Array.isArray(ctx.groups) || !ctx.groups.length) {
+        // 酒馆群聊列表可能还没加载完，稍后重试（最多 30 次 × 600ms）
+        if (++restoreAttempts <= 30) setTimeout(() => void restoreLastGroup(), 600);
+        return;
+    }
+    restoreTried = true;
+    const groupsNow = ctx.groups.filter(g => g && g.id);
+    const gid = await pickRestoreGroupId(ctx, String(s.lastGroupId || ''));
+    if (!gid) return;
+    if (!groupsNow.some(g => String(g.id) === gid)) return;
+    restoreTargetId = gid;
+    bootAt = Date.now();
+    await ensureRestoredGroup('restore');
+    // 启动窗口内看守：酒馆自动选中上次角色卡 / 聊天加载完成把群聊顶掉时，拉回来
+    let ticks = 0;
+    const timer = setInterval(() => {
+        ticks++;
+        const c = ctxNow();
+        if (userActed || ticks > 120 || Date.now() - bootAt > 60000) { clearInterval(timer); return; }
+        if (c && String(c.groupId || '') === restoreTargetId) return;
+        void ensureRestoredGroup('watch');
+    }, 500);
+    try { const st = store(ctx); if (st) { st.lastRestore = { ts: Date.now(), ok: false, gid, reason: 'restore-start', retries: 0 }; void saveNow(ctx); } } catch (e) {}
+}
+
+function chatTail(ctx, limit) {
+    const n = limit || 40;
+    if (!ctx || !Array.isArray(ctx.chat)) return [];
+    return ctx.chat.slice(-n).filter(m => m && !m.is_system && m.mes).map(m => ({
+        name: String(m.name || ''), mes: String(m.mes || ''), is_user: !!m.is_user,
+    }));
+}
+
+function pushToViews(ctx, state) {
+    const lib = P();
+    const st = state || getState(ctx);
+    const mapId = getMapId(ctx);
+    const mp = lib && lib.getMap ? lib.getMap(mapId) : null;
+    postToViews({
+        module: MODULE, type: 'init', state: st, version: VERSION,
+        roster: roster(ctx), cards: cards(ctx),
+        mapId,
+        rooms: mp ? mp.rooms : [], walls: mp ? mp.walls : [], roomRects: mp ? mp.roomRects : [],
+        furniture: mp ? mp.furniture : [], mapName: mp ? mp.name : '', mapList: lib && lib.MAP_LIST ? lib.MAP_LIST : [],
+        groups: groupList(ctx), activeGroupId: ctx && ctx.groupId ? String(ctx.groupId) : '',
+        roomGroups: roomMap(ctx), lore: getLore(ctx),
+        rules: getRules(ctx), cfg: getCfg(ctx),
+        overview: buildOverview(st, ctx, lastSpeech(ctx)),
+        messages: chatTail(ctx, 40),
+    });
+    pushChat();
+}
+
+function pushChat() {
+    const ctx = ctxNow();
+    if (!ctx || !Array.isArray(ctx.chat)) return;
+    const tail = chatTail(ctx, 40);
+    const st = getState(ctx);
+    postToViews({ module: MODULE, type: 'chat:push', messages: tail, overview: buildOverview(st, ctx, lastSpeech(ctx)) });
+}
+
+function sendNotice(text) {
+    postToViews({ module: MODULE, type: 'chat:notice', text: String(text || '') });
+}
+
+// 房间 = 酒馆群聊：创建 / 删除均走酒馆原生 API
+async function createRoom(ctx, rawName, state) {
+    const name = String(rawName || '').trim().slice(0, 60) || ('房间 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+    const { openGroupById } = await import(GROUP_CHATS_URL);
+    const dup = Array.isArray(ctx.groups) ? ctx.groups.find(g => g.name === name) : null;
+    if (dup) { await openGroupById(String(dup.id)); return { id: String(dup.id), name, reused: true }; }
+    const actors = (state && Array.isArray(state.actors)) ? state.actors : [];
+    const avatars = [];
+    for (const a of actors) {
+        const ch = Array.isArray(ctx.characters) ? ctx.characters.find(c => c && c.name === a.name) : null;
+        if (ch && ch.avatar && ch.avatar !== 'none' && !avatars.includes(ch.avatar)) avatars.push(ch.avatar);
+    }
+    const ts = new Date(), p2 = n => String(n).padStart(2, '0');
+    // 文件名不能带 / 或 :（酒馆服务端会剔除，导致群聊 chats 名与磁盘文件对不上、date_last_chat 恒为 0）
+    const chatName = name + ' · ' + ts.getFullYear() + p2(ts.getMonth() + 1) + p2(ts.getDate()) + ' ' + p2(ts.getHours()) + p2(ts.getMinutes()) + p2(ts.getSeconds());
+    const body = {
+        name, members: avatars, avatar_url: '', allow_self_responses: false,
+        activation_strategy: 0, generation_mode: 0, disabled_members: [], fav: false,
+        chat_id: chatName, chats: [chatName], auto_mode_delay: 5,
+    };
+    const res = await fetch('/api/groups/create', {
+        method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error('创建酒馆群聊失败：HTTP ' + res.status);
+    const data = await res.json();
+    const gid = String(data.id);
+    const rm = roomMap(ctx);
+    rm[name] = gid;
+    void saveNow(ctx);
+    const { getCharacters } = await import(MAIN_URL);
+    await getCharacters();
+    await openGroupById(gid);
+    saveState(ctxNow() || ctx, { clock: state.clock || '20:30', actors: actors.map(normActor) });
+    return { id: gid, name, reused: false };
+}
+
+async function deleteRoom(ctx, groupId) {
+    const gid = String(groupId || (ctx && ctx.groupId) || '');
+    if (!gid) throw new Error('没有可删除的房间');
+    const res = await fetch('/api/groups/delete', {
+        method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ id: gid }),
+    });
+    if (!res.ok) throw new Error('删除酒馆群聊失败：HTTP ' + res.status);
+    const s = store(ctx);
+    if (s) {
+        for (const k of Object.keys(s.roomGroups)) if (String(s.roomGroups[k]) === gid) delete s.roomGroups[k];
+        if (s.lore) { delete s.lore['group:' + gid]; delete s.lore[gid]; }
+        if (s.chats) delete s.chats['group:' + gid];
+        void saveNow(ctx);
+    }
+    const { getCharacters, selectCharacterById } = await import(MAIN_URL);
+    await getCharacters();
+    // 切回单聊会触发酒馆原生 resetSelectedGroup()
+    await selectCharacterById(ctx.characterId ?? 0, { switchMenu: false });
+    syncPromptFor(ctx.name2 || null);
+    return { id: gid };
+}
+
+async function handleChatSend(data) {
+    const ctx = ctxNow();
+    if (!ctx) return;
+    const text = String(data.text || '').trim();
+    if (!text) return;
+    const sender = String(data.sender || (ctx.name1 || '我')).slice(0, 40);
+    const asPlayer = data.asPlayer !== false;
+    try {
+        if (data.groupId && String(ctx.groupId || '') !== String(data.groupId)) {
+            const ok = await openGroupRobust(String(data.groupId));
+            if (!ok) throw new Error('无法打开群聊 ' + data.groupId);
+        }
+        if (asPlayer) {
+            const { sendMessageAsUser } = await import(MAIN_URL);
+            await sendMessageAsUser(text, null, null, false, sender);
+            pushChat();
+            await ctx.generate('normal');
+        } else {
+            const message = { name: sender, is_user: false, is_system: false, mes: text, send_date: Date.now() };
+            ctx.chat.push(message);
+            try { ctx.saveChat(); } catch (e) {}
+            ctx.addOneMessage(message);
+            pushChat();
+        }
+    } catch (e) {
+        console.error('[house-state] chat send failed', e);
+        sendNotice('发送失败：' + (e && e.message ? e.message : String(e)));
+    }
+}
+
+function onIncomingState(data) {
+    const ctx = ctxNow();
+    if (!ctx || !data || !data.state || !Array.isArray(data.state.actors)) return;
+    const clean = { clock: String(data.state.clock || '').slice(0, 20), actors: data.state.actors.map(normActor) };
+    saveState(ctx, clean);
+    const text = syncPromptFor(ctx && !ctx.groupId ? (data.viewerName || null) : null);
+    refreshPreview();
+    pushToViews(ctx, clean);
+}
+
+function mountUi() {
+    if (uiMounted) return;
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host) return;
+    uiMounted = true;
+    const ctx = ctxNow();
+    const s = store(ctx);
+    const drawer = document.createElement('div');
+    drawer.id = 'house-state-settings';
+    drawer.className = 'inline-drawer house-state-root';
+    drawer.innerHTML =
+        '<div class="inline-drawer-toggle inline-drawer-header">' +
+        '<b>房屋剧本 · 空间感知</b>' +
+        '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>' +
+        '</div>' +
+        '<div class="inline-drawer-content house-state-body">' +
+        '  <div class="house-state-bar">' +
+        '    <label class="house-state-switch"><input type="checkbox" id="house-state-enabled"><span>注入到当前聊天上下文</span></label>' +
+        '    <button type="button" class="menu_button" id="house-state-popup">打开房屋副屏</button>' +
+        '    <button type="button" class="menu_button" id="house-state-resync">重新锚定</button>' +
+        '    <span id="house-state-badge" class="house-state-badge"></span>' +
+        '  </div>' +
+        '  <div class="house-state-bar">' +
+        '    <label>地图 <select id="house-state-map" class="text_pole" style="max-width:210px"></select></label>' +
+        '    <span id="house-state-map-desc" class="house-state-hint" style="margin:0"></span>' +
+        '  </div>' +
+        '  <div class="house-state-hint">地图决定房间几何（墙/门洞/家具/视线与声音隔断）和副屏的 2D 平面图；切换后会把当前角色重新安置到新地图的合法站位。地图只在副屏窗口渲染一份（设置面板不再嵌入 iframe，避免重复绘制耗性能）。世界观、（）标签规则、房间与角色管理都在副屏里操作。</div>' +
+        '  <div id="house-state-error" class="house-state-error"></div>' +
+        '  <details class="house-state-details" open><summary>查看本插件注入给模型的完整规则（世界观 + 发声协议 + 空间感知；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>' +
+        '    <textarea id="house-state-preview" class="text_pole house-state-preview" rows="16" readonly></textarea>' +
+        '  </details>' +
+        '</div>';
+    host.appendChild(drawer);
+
+    houseFrame = null; // 设置面板不再渲染地图，副屏是唯一视图
+    const chk = drawer.querySelector('#house-state-enabled');
+    chk.checked = !(s && s.enabled === false);
+    chk.addEventListener('change', () => {
+        const st = store(ctxNow());
+        if (st) st.enabled = chk.checked;
+        void saveNow(ctxNow());
+        syncPromptFor(null);
+        refreshPreview();
+    });
+    const mapSel = drawer.querySelector('#house-state-map');
+    const mapDesc = drawer.querySelector('#house-state-map-desc');
+    const fillMapUi = (lib) => {
+        if (!mapSel) return;
+        const list = (lib && lib.MAP_LIST) ? lib.MAP_LIST : [{ id: 'house', name: '农家小屋（默认）', desc: '' }];
+        const cur = getMapId(ctxNow());
+        mapSel.innerHTML = list.map(m => `<option value="${String(m.id).replace(/"/g, '&quot;')}">${String(m.name).replace(/</g, '&lt;')}</option>`).join('');
+        mapSel.value = cur;
+        const meta = list.find(m => m.id === cur) || list[0];
+        if (mapDesc) mapDesc.textContent = meta && meta.desc ? meta.desc : '';
+    };
+    fillMapUi(P());
+    if (!P()) { void phys().then((lib) => { fillMapUi(lib); try { syncPromptFor(null); refreshPreview(); const ctx2 = ctxNow(); pushToViews(ctx2, getState(ctx2)); } catch (e) {} }).catch(() => {}); }
+    if (mapSel) mapSel.addEventListener('change', () => {
+        const ctx2 = ctxNow();
+        const s2 = store(ctx2);
+        if (!s2) return;
+        const lib = P();
+        const nextId = lib && lib.getMap ? lib.getMap(mapSel.value).id : String(mapSel.value || 'house');
+        if (s2.mapId === nextId) return;
+        s2.mapId = nextId;
+        const st = getState(ctx2);
+        const moved = remapStateToMap(st, nextId);
+        void saveNow(ctx2);
+        syncPromptFor(null);
+        refreshPreview();
+        pushToViews(ctx2, st);
+        fillMapUi(lib);
+        const badgeEl = drawer.querySelector('#house-state-badge');
+        if (badgeEl) badgeEl.textContent = `v${VERSION} · 地图 ${lib && lib.getMap ? lib.getMap(nextId).name : nextId} · 已锚定 ${(st.actors || []).length} 名角色` + (moved ? `（已重排 ${moved} 人位置）` : '');
+    });
+    drawer.querySelector('#house-state-resync').addEventListener('click', () => {
+        syncPromptFor(null);
+        refreshPreview();
+        pushToViews(ctxNow(), getState(ctxNow()));
+    });
+    drawer.querySelector('#house-state-popup').addEventListener('click', () => {
+        if (housePopup && !housePopup.closed) { housePopup.focus(); return; }
+        housePopup = window.open(HOUSE_URL, 'house-state-popup', 'width=1200,height=900');
+        try { housePopup.addEventListener('load', () => pushToViews(ctxNow(), getState(ctxNow()))); } catch (e) {}
+    });
+    refreshPreview();
+    const badge = drawer.querySelector('#house-state-badge');
+    if (badge) badge.textContent = `v${VERSION} · 地图 ${P() && P().getMap ? P().getMap(getMapId(ctxNow())).name : getMapId(ctxNow())} · 已锚定 ${(getState(ctxNow()).actors || []).length} 名角色`;
+}
+
+// 前端异常自动上报到固定感知日志，避免"报错了但看不到具体信息"
+let lastErrText = '', lastErrAt = 0;
+function reportError(where, err) {
+    const detail = describeErr(err);
+    const msg = `[前端报错] ${where}: ${detail.slice(0, 600)}`;
+    const now = Date.now();
+    if (msg === lastErrText && now - lastErrAt < 5000) return;
+    lastErrText = msg; lastErrAt = now;
+    console.error('[house-state]', msg);
+    try {
+        const ctx = ctxNow();
+        const s = store(ctx);
+        if (s) {
+            // 不依赖后端日志插件：错误直接随 settings.json 落盘，离线也能读到
+            s.lastError = { ts: now, version: VERSION, where: String(where || ''), detail: detail.slice(0, 1500) };
+            void saveNow(ctx).catch(() => {});
+        }
+        fetch(LOG_ENDPOINT, {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, ctx && ctx.getRequestHeaders ? ctx.getRequestHeaders() : {}),
+            body: JSON.stringify({ room: '前端错误', lines: [msg] }),
+        }).catch(() => {});
+    } catch (e) {}
+    try {
+        const box = document.getElementById('house-state-error');
+        if (box) box.textContent = msg;
+    } catch (e) {}
+}
+// 只接管本扩展自己的错误；其他扩展（如 qwen3-tts-stream 的 TTS 服务未启动）
+// 的 rejection/error 不属于本插件，不再显示在房屋面板里，避免误判成"房子老报错"。
+function isOwnErr(text) {
+    return /house-state|\[house-state\]/i.test(String(text || ''));
+}
+window.addEventListener('error', (e) => {
+    const src = (e.filename || '') + ' ' + (e.message || '');
+    if (!isOwnErr(src)) return;
+    reportError(e.message || 'window.error', e.error || e.message);
+});
+window.addEventListener('unhandledrejection', (e) => {
+    const detail = describeErr(e.reason);
+    if (!isOwnErr(detail)) return;
+    reportError('unhandledrejection', e.reason);
+});
+
+// 自动同步：轮询磁盘 manifest 版本，一旦我改了插件文件，主窗与副屏自动重载，
+// 不再需要用户 Ctrl+F5 / 重开副屏 / 改时钟握手。
+let autoSyncBusy = false;
+function startAutoSync() {
+    setInterval(async () => {
+        if (autoSyncBusy) return;
+        autoSyncBusy = true;
+        try {
+            const r = await fetch(MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
+            if (r.ok) {
+                const j = await r.json();
+                const diskVersion = String(j.version || '');
+                if (diskVersion && diskVersion !== MANIFEST_VERSION) {
+                    // 生成中不重载：避免打断流式请求、留下半截状态
+                    let generating = false;
+                    try {
+                        const main = await import(MAIN_URL);
+                        if (typeof main.isGenerating === 'function') generating = !!main.isGenerating();
+                    } catch (e) {}
+                    if (generating) return;
+                    location.href = location.pathname + '?hs_v=' + encodeURIComponent(diskVersion) + location.hash;
+                    return;
+                }
+            }
+        } catch (e) {}
+        finally { autoSyncBusy = false; }
+    }, 4000);
+}
+
+function init() {
+    mountUi();
+    syncPromptFor(null);
+    const ctx = ctxNow();
+    pushToViews(ctx, getState(ctx));
+    startAutoSync();
+    void restoreLastGroup();
+}
+
+window.addEventListener('message', async (event) => {
+    if (event.origin !== location.origin) return;
+    const d = event.data;
+    if (!d || d.module !== MODULE) return;
+    const fromFrame = houseFrame && event.source === houseFrame.contentWindow;
+    const fromPopup = housePopup && event.source === housePopup;
+    // 副屏可能被用户新开/刷新，WindowProxy 引用未必等于 housePopup；
+    // 同源 + 本插件 module 标记已足以识别副屏消息。
+    if (!fromFrame && !fromPopup && !d.type) return;
+    const ctx = ctxNow();
+    try {
+        if (d.type === 'state') onIncomingState(d);
+        else if (d.type === 'view:error') reportError('副屏', d.text || '');
+        else if (d.type === 'ready') pushToViews(ctx, getState(ctx));
+        else if (d.type === 'chat:send') void handleChatSend(d);
+        else if (d.type === 'lore:save') {
+            const s = store(ctx);
+            const text = String(d.text || '').slice(0, 20000);
+            let k = '';
+            if (s) {
+                k = loreKey(ctx);
+                s.lore[k] = text;
+                try { localStorage.setItem('house-state:lore:' + k, text); } catch (e) {}
+                void saveNow(ctx);
+            }
+            syncPromptFor(ctx && !ctx.groupId ? (ctx.name2 || null) : null);
+            refreshPreview();
+            const saved = s ? getLore(ctx) : text;
+            postToViews({ module: MODULE, type: 'lore:saved', text: saved, key: k, length: saved.length });
+            // 保存后主动重新下发完整 init，确保所有副屏都拿到已落盘的世界观，
+            // 不会被随后任意一次 init 的旧值/空值覆盖。
+            pushToViews(ctx, getState(ctx));
+        }
+        else if (d.type === 'rules:save') {
+            const s = store(ctx);
+            if (s && Array.isArray(d.rules)) s.rules = d.rules.slice(0, 80);
+            if (s && d.cfg && typeof d.cfg === 'object') {
+                const nextCfg = Object.assign({}, getCfg(ctx), d.cfg);
+                delete nextCfg.mapId;
+                s.cfg = nextCfg;
+            }
+            void saveNow(ctx);
+            syncPromptFor(null);
+            refreshPreview();
+            pushToViews(ctx, getState(ctx));
+        }
+        else if (d.type === 'group:open') {
+            const gid = String(d.groupId || '');
+            if (!gid) { setTimeout(() => pushToViews(ctxNow(), getState(ctxNow())), 0); }
+            else {
+                const ok = await openGroupRobust(gid);
+                if (ok) { rememberLastGroup(ctxNow()); void saveNow(ctxNow()); }
+                else {
+                    let why = '';
+                    try {
+                        const main = await import(MAIN_URL);
+                        why = '（保存中=' + !!main.isChatSaving + '，生成中=' + !!main.is_send_press + '）';
+                    } catch (e) {}
+                    sendNotice('进不去群聊：酒馆可能正在保存/生成' + why + '，稍等几秒再点一次（或刷新页面）');
+                }
+                setTimeout(() => pushToViews(ctxNow(), getState(ctxNow())), ok ? 200 : 0);
+            }
+        }
+        else if (d.type === 'room:create') {
+            const res = await createRoom(ctx, d.name, d.state);
+            postToViews({ module: MODULE, type: 'room:created', room: res });
+            pushToViews(ctxNow(), getState(ctxNow()));
+        }
+        else if (d.type === 'room:delete') {
+            const res = await deleteRoom(ctx, d.groupId);
+            postToViews({ module: MODULE, type: 'room:deleted', room: res });
+            pushToViews(ctxNow(), getState(ctxNow()));
+        }
+    } catch (e) {
+        console.error('[house-state] message handler failed', e);
+        sendNotice('操作失败：' + (e && e.message ? e.message : String(e)));
+    }
+});
+
+const c0 = ctxNow();
+function boot() {
+    let p = null;
+    try { p = phys(); } catch (e) { reportError('phys', e); }
+    Promise.resolve(p).catch(e => reportError('phys', e)).then(() => {
+        try { init(); } catch (e) { reportError('init', e); }
+    });
+}
+if (c0 && c0.eventSource) {
+    const ET = c0.eventTypes;
+    c0.eventSource.on(ET.APP_READY, () => setTimeout(boot, 50));
+    c0.eventSource.on(ET.CHAT_CHANGED, () => setTimeout(() => {
+        syncPromptFor(null);
+        const ctx = ctxNow();
+        pushToViews(ctx, getState(ctx));
+        void saveNow(ctx);
+        // 启动时酒馆自动选中上次角色卡会把群聊顶掉 → 没被用户操作过就拉回目标群聊
+        if (restoreTargetId && !userActed && String(ctx && ctx.groupId || '') !== restoreTargetId) {
+            void ensureRestoredGroup('chat_changed');
+        }
+    }, 250));
+    c0.eventSource.on(ET.GENERATION_AFTER_COMMANDS, () => {
+        const ctx = ctxNow();
+        if (!ctx) return;
+        // 群聊下不注入通用快照：等 GROUP_MEMBER_DRAFTED 给每个成员单独注入
+        if (!ctx.groupId) syncPromptFor(ctx.name2 || null);
+        reportPerception(ctx, getState(ctx), lastSpeech(ctx));
+    });
+    // 群聊里每个成员单独调 API 之前：只注入该成员自己的感知，物理上杜绝全知
+    if (ET.GROUP_MEMBER_DRAFTED) {
+        c0.eventSource.on(ET.GROUP_MEMBER_DRAFTED, (chId) => {
+            const ctx = ctxNow();
+            rememberLastGroup(ctx);
+            const ch = ctx && ctx.characters && ctx.characters[chId];
+            draftedName = ch && ch.name ? String(ch.name) : '';
+            flowMark('drafted', { draftName: draftedName });
+            applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+            syncPromptFor(ch ? ch.name : null);
+            reportPerception(ctx, getState(ctx), lastSpeech(ctx));
+        });
+    }
+    // 请求发出前最后一道闸：把当前成员听不到的群聊原文替换成他实际听到的样子
+    if (ET.CHAT_COMPLETION_PROMPT_READY) {
+        c0.eventSource.on(ET.CHAT_COMPLETION_PROMPT_READY, (data) => {
+            if (!data || data.dryRun || !Array.isArray(data.chat)) return;
+            diagPrompt('prompt_ready', data.chat);
+            const ctx = ctxNow();
+            if (!ctx || !ctx.groupId) return;
+            try { maskChatHistory(data.chat, ctx, draftedName || String(ctx.name2 || '')); }
+            catch (e) { reportError('maskChatHistory', e); }
+        });
+    }
+    if (ET.GENERATE_AFTER_DATA) {
+        c0.eventSource.on(ET.GENERATE_AFTER_DATA, (genData, dryRun) => {
+            if (dryRun || !genData) return;
+            diagPrompt('after_data', genData.prompt);
+        });
+    }
+    if (ET.GENERATION_STARTED) c0.eventSource.on(ET.GENERATION_STARTED, (type, opts, dryRun) => {
+        flowMark('gen_started', { genType: String(type || ''), genDry: !!dryRun });
+        postToViews({ module: MODULE, type: 'chat:busy', busy: true });
+    });
+    if (ET.GROUP_WRAPPER_STARTED) c0.eventSource.on(ET.GROUP_WRAPPER_STARTED, () => flowMark('wrapper_started'));
+    if (ET.MESSAGE_RECEIVED) c0.eventSource.on(ET.MESSAGE_RECEIVED, () => {
+        const ctx = ctxNow();
+        flowMark('received');
+        rememberLastGroup(ctx);
+        applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+        syncPromptFor(null); pushChat();
+        reportPerception(ctx, getState(ctx), lastSpeech(ctx));
+    });
+    if (ET.MESSAGE_SENT) c0.eventSource.on(ET.MESSAGE_SENT, () => {
+        userActed = true;
+        const ctx = ctxNow();
+        flowMark('sent', { sentChatLen: ctx && Array.isArray(ctx.chat) ? ctx.chat.length : -1, sentGroup: String((ctx && ctx.groupId) || '') });
+        // 1.5 秒后采样酒馆的生成/保存标志：卡在「生成中」时能看出是哪个标志没复位
+        setTimeout(() => {
+            void (async () => {
+                try {
+                    const m = await import(MAIN_URL);
+                    flowMark('snap', {
+                        sendPress: !!m.is_send_press,
+                        chatting: !!m.isChatSaving,
+                        generating: typeof m.isGenerating === 'function' ? !!m.isGenerating() : null,
+                        snapAt: Date.now(),
+                    });
+                } catch (e) {}
+            })();
+        }, 1500);
+        rememberLastGroup(ctx); armGroupTurn(ctx); syncPromptFor(null); pushChat();
+        reportPerception(ctx, getState(ctx), lastSpeech(ctx));
+    });
+    if (ET.GROUP_WRAPPER_FINISHED) {
+        c0.eventSource.on(ET.GROUP_WRAPPER_FINISHED, () => {
+            flowMark('wrapper_finished');
+            restoreTurn();
+            postToViews({ module: MODULE, type: 'chat:busy', busy: false });
+            pushChat();
+        });
+    }
+    if (ET.USER_MESSAGE_RENDERED) c0.eventSource.on(ET.USER_MESSAGE_RENDERED, () => pushChat());
+    if (ET.GROUP_MEMBER_DRAFTED) c0.eventSource.on(ET.GROUP_MEMBER_DRAFTED, () => pushChat());
+    if (ET.GENERATION_ENDED) c0.eventSource.on(ET.GENERATION_ENDED, () => {
+        const ctx = ctxNow();
+        flowMark('gen_ended');
+        applyMoveIntent(ctx, ctx && ctx.chat && ctx.chat[ctx.chat.length - 1]);
+        postToViews({ module: MODULE, type: 'chat:busy', busy: false });
+        pushChat();
+    });
+    if (ET.GENERATION_STOPPED) c0.eventSource.on(ET.GENERATION_STOPPED, () => { flowMark('stopped'); postToViews({ module: MODULE, type: 'chat:busy', busy: false }); });
+}
+setTimeout(boot, 300);

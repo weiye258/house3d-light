@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房屋剧本 · 空间感知</title>
+<style>
+  :root { --bg:#f5f2ec; --panel:#fffdf9; --line:#d8d0c3; --ink:#2b2823; --muted:#7c7468; --accent:#b5653a; --teal:#3c6e71; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:8px; background:var(--bg); color:var(--ink); font:12px/1.45 "Microsoft YaHei",system-ui,sans-serif; }
+  .topbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:7px; }
+  .topbar b { font-size:13px; }
+  .spacer { flex:1; }
+  .pill { background:#e8f2ee; color:#2c6258; border:1px solid #bcd9cf; border-radius:99px; padding:2px 9px; font-size:11px; }
+  .layout { display:grid; grid-template-columns:1.4fr 1fr; gap:8px; }
+  .map-wrap { background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  #map { display:block; width:100%; height:auto; touch-action:none; user-select:none; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; padding:4px 8px; border-top:1px solid var(--line); color:var(--muted); font-size:10.5px; }
+  .legend i { display:inline-block; width:14px; height:4px; vertical-align:middle; margin-right:3px; border-radius:2px; }
+  .editor { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .editor h3 { margin:0; font-size:12.5px; }
+  .row { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .row label { color:var(--muted); flex:none; font-size:11.5px; }
+  input[type=text], select, textarea, button {
+    font:inherit; color:var(--ink); background:#fff; border:1px solid #cfc7b9; border-radius:4px; padding:3px 5px; }
+  button { cursor:pointer; background:#efe9de; }
+  button:hover { background:#e5dccd; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary:hover { background:#9d5530; }
+  button.danger { color:#a13b32; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .box { padding:6px; background:#f7f4ee; border:1px solid #e5dfd4; border-radius:4px; font-size:11px; line-height:1.6; }
+  .box b { color:var(--teal); }
+  textarea { width:100%; resize:vertical; }
+  textarea.lore { min-height:76px; font:11.5px/1.5 "Microsoft YaHei",monospace; }
+  .chat-panel { margin-top:8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 8px; }
+  .chat-head { display:flex; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap; }
+  .chat-head b { font-size:12.5px; }
+  #chat-log { height:150px; overflow-y:auto; background:#faf8f4; border:1px solid #e7e1d7; border-radius:4px; padding:6px; display:flex; flex-direction:column; gap:5px; }
+  .msg { max-width:86%; padding:4px 8px; border-radius:6px; background:#efeae1; align-self:flex-start; }
+  .msg.me { align-self:flex-end; background:#f9e7d9; }
+  .msg .who { color:var(--muted); font-size:10.5px; margin-right:6px; font-weight:700; }
+  .msg .txt { white-space:pre-wrap; word-break:break-word; }
+  .chat-input { display:flex; gap:5px; margin-top:6px; }
+  .chat-input input[type=text] { flex:1; }
+  .notice { color:#a13b32; font-size:11px; min-height:14px; }
+  .preview { margin-top:8px; }
+  .preview summary { cursor:pointer; color:var(--muted); font-size:11.5px; }
+  .preview textarea { margin-top:5px; resize:vertical; font:11px/1.5 Consolas,"Microsoft YaHei",monospace; background:#fbfaf7; }
+  .tip { color:var(--muted); font-size:10.5px; }
+  details.rules { border:1px solid var(--line); border-radius:4px; background:#faf8f4; padding:4px 6px; }
+  details.rules summary { cursor:pointer; color:var(--teal); font-weight:700; font-size:11.5px; }
+  .rule-scroll { max-height:210px; overflow-y:auto; margin:6px 0; }
+  table.rule-table { width:100%; border-collapse:collapse; font-size:10.5px; }
+  table.rule-table th, table.rule-table td { border-bottom:1px solid #e5dfd4; padding:2px; text-align:left; }
+  table.rule-table input[type=text], table.rule-table input[type=number] { width:100%; padding:2px 3px; font-size:10.5px; }
+  table.rule-table input[type=checkbox] { width:auto; }
+  .cfg-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; font-size:10.5px; color:var(--muted); }
+  .cfg-grid input { width:100%; }
+  .overview { margin-top:8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .overview summary { cursor:pointer; color:var(--teal); font-weight:700; font-size:11.5px; }
+  #overview-list { margin:5px 0 0; font:11px/1.6 Consolas,"Microsoft YaHei",monospace; white-space:pre-wrap; word-break:break-word; background:#fbfaf7; border:1px solid #e7e1d7; border-radius:4px; padding:6px; }
+  #overview-list span { display:block; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <b>房屋剧本</b>
+  <label>房间（群聊） <select id="group-pick" style="width:145px"></select></label>
+  <button type="button" id="btn-room-new">+ 新建房间</button>
+  <button type="button" class="danger" id="btn-room-del" title="删除当前房间与对应酒馆群聊">删除房间</button>
+  <label>视角 <select id="viewer" style="width:95px"></select></label>
+  <label>声源 <select id="speaker" style="width:95px"></select></label>
+  <label>时钟 <input id="clock" type="text" style="width:72px" value="20:30"></label>
+  <button type="button" id="btn-refresh" title="向酒馆重新拉一次状态（房间/角色/聊天/世界观）；1.5 秒无响应则重载副屏页面">↻ 刷新</button>
+  <span class="spacer"></span>
+  <span id="sync" class="pill">等待酒馆连接</span>
+</div>
+<div id="room-create-bar" class="row" style="display:none;margin:0 0 7px">
+  <label>房间名</label>
+  <input id="room-new-name" type="text" placeholder="输入房间名（将在酒馆创建同名群聊）" style="flex:1">
+  <button type="button" class="primary" id="btn-room-create">创建房间 + 群聊</button>
+  <button type="button" id="btn-room-cancel">取消</button>
+  <span class="tip">当前房间角色自动成为群成员</span>
+</div>
+
+<div class="layout">
+  <div class="map-wrap">
+    <svg id="map" viewBox="0 0 1000 620" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="frost" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#cfe3e8" opacity=".55"/>
+          <line x1="0" y1="0" x2="0" y2="10" stroke="#7ea8b4" stroke-width="3" opacity=".65"/>
+        </pattern>
+      </defs>
+      <g id="floor"></g><g id="overlay"></g><g id="furniture"></g><g id="walls"></g><g id="actors"></g><g id="labels"></g>
+    </svg>
+    <div class="legend">
+      <span><i style="background:#6d5f4e"></i>实墙：挡视线·强隔音</span>
+      <span><i style="background:#8fb3bd"></i>磨砂玻璃：轮廓·闷声</span>
+      <span><i style="background:#d8b98a;border:1px dashed #9d7a4b"></i>门洞：通视通声</span>
+      <span>拖动角色改位置 · 点空白移动选中角色</span>
+      <span id="map-name" style="color:#3c6e71;font-weight:700"></span>
+    </div>
+  </div>
+
+  <div class="editor">
+    <h3>房间内角色 · <span id="sel-name"></span></h3>
+    <div class="row">
+      <label>角色卡</label><select id="card-pick" style="flex:1"></select>
+      <button type="button" id="btn-card-add">加入房间</button>
+      <button type="button" id="btn-sync-group" title="把当前群聊成员全部加入房间">同步群成员</button>
+      <button type="button" class="danger" id="btn-del">删除选中</button>
+    </div>
+    <div id="sense-mini" class="box"></div>
+
+    <h3>世界观 / 剧本设定（本房间独立）</h3>
+    <textarea id="lore-text" class="lore" placeholder="填写本房间/群聊的世界观、背景、剧本规则…"></textarea>
+    <div class="row"><span class="spacer"></span><span id="lore-status" class="tip"></span><button type="button" class="primary" id="btn-lore-save">保存世界观</button></div>
+
+    <details class="rules">
+      <summary>设置 · （）标签规则与物理参数</summary>
+      <div class="tip">三档音量：（大声）/（正常）/（小声）；定向：（悄悄话）（角色名）。模型会通过自动注入的「发声标签协议」知道何时写（小声）。每条规则的「说明」会同步写给模型，改词即改协议。多条并存时取最严格值。主动移动：模型在台词末尾写【接近:角色名】或【去:房间名】，系统随机落到能看见目标的合法位置，下一轮视野随之更新。</div>
+      <div class="rule-scroll"><table class="rule-table">
+        <thead><tr><th>启用</th><th>（）词</th><th>音量</th><th>半径</th><th>实墙</th><th>玻璃</th><th>门洞</th><th>仅目标</th><th>说明（写给模型）</th></tr></thead>
+        <tbody id="rule-rows"></tbody>
+      </table></div>
+      <div class="row"><button type="button" id="btn-rule-add">+ 添加规则</button><span class="spacer"></span><button type="button" class="primary" id="btn-rule-save">保存规则</button></div>
+      <div class="cfg-grid" style="margin-top:6px">
+        <label>距离衰减<input id="cfg-distanceLoss" type="number" step="0.01"></label>
+        <label>听清阈值<input id="cfg-clearThreshold" type="number" step="1"></label>
+        <label>闷声阈值<input id="cfg-muffledThreshold" type="number" step="1"></label>
+        <label>可闻下限<input id="cfg-hearFloor" type="number" step="1"></label>
+        <label>视距<input id="cfg-sightRange" type="number" step="10"></label>
+        <label>视锥半角<input id="cfg-fov" type="number" step="1"></label>
+        <label>门洞窥视距离<input id="cfg-doorPeerRange" type="number" step="10"></label>
+        <label>门洞可见深度<input id="cfg-doorDepth" type="number" step="10"></label>
+        <label>家具锚点半径<input id="cfg-anchorRadius" type="number" step="10"></label>
+      </div>
+    </details>
+  </div>
+</div>
+
+<div class="chat-panel">
+  <div class="chat-head">
+    <b>房子内聊天</b>
+    <label>发言身份 <select id="chat-as" style="width:120px"></select></label>
+    <label><input type="checkbox" id="chat-ai" checked> 触发酒馆模型回复</label>
+    <span class="spacer"></span>
+    <span id="chat-status" class="pill">与酒馆同步</span>
+  </div>
+  <div id="chat-log"></div>
+  <div class="chat-input">
+    <input id="chat-text" type="text" placeholder="在这里说话，消息会进入酒馆群聊…">
+    <button type="button" class="primary" id="chat-send">发送</button>
+  </div>
+  <div id="chat-notice" class="notice"></div>
+  <div id="speech-preview" class="tip"></div>
+</div>
+
+<details class="overview" open>
+  <summary>各角色能看到 / 听到什么（玩家全知视图 · 后台 cmd 同步打印这份精简摘要）</summary>
+  <div id="overview-list"></div>
+  <details class="preview">
+    <summary>展开：当前视角角色收到的独占上下文（含本房间世界观；酒馆预设/角色卡/世界书由酒馆原生另行组装）</summary>
+    <textarea id="snapshot" rows="7" readonly></textarea>
+  </details>
+</details>
+
+<script type="module">
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.34';
+let P = null;
+try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
+
+const MODULE = 'house-state';
+const NS = 'http://www.w3.org/2000/svg';
+const LS_KEY = 'house-state:standalone';
+// 地图几何：默认 household，init 收到 mapId 后会被替换成所选地图（农家小屋 / 理想公寓 1LDK）
+let mapId = 'house', mapName = '农家小屋（默认）', mapFloor = '#faf7f1', mapTint = null;
+let ROOMS = P && P.ROOMS ? P.ROOMS : ['客厅', '卧室', '厨房', '阳台', '厕所', '浴室', '走廊'];
+let ROOM_RECTS = P && P.ROOM_RECTS ? P.ROOM_RECTS : [
+  ['客厅',30,30,500,330], ['厨房',500,30,760,250], ['阳台',760,30,970,590],
+  ['厕所',500,250,630,420], ['浴室',630,250,760,420],
+  ['卧室',30,330,500,590], ['走廊',500,420,760,590],
+];
+let WALLS = P && P.WALLS ? P.WALLS : [
+  {x1:30,y1:30,x2:970,y2:30,kind:'solid'}, {x1:970,y1:30,x2:970,y2:590,kind:'solid'},
+  {x1:970,y1:590,x2:30,y2:590,kind:'solid'}, {x1:30,y1:590,x2:30,y2:30,kind:'solid'},
+  {x1:500,y1:30,x2:500,y2:140,kind:'solid'}, {x1:500,y1:140,x2:500,y2:210,kind:'door'},
+  {x1:500,y1:210,x2:500,y2:250,kind:'solid'}, {x1:500,y1:250,x2:500,y2:330,kind:'frosted'},
+  {x1:500,y1:330,x2:500,y2:460,kind:'solid'}, {x1:500,y1:460,x2:500,y2:530,kind:'door'},
+  {x1:500,y1:530,x2:500,y2:590,kind:'solid'},
+  {x1:760,y1:30,x2:760,y2:100,kind:'frosted'}, {x1:760,y1:100,x2:760,y2:190,kind:'door'},
+  {x1:760,y1:190,x2:760,y2:250,kind:'frosted'}, {x1:760,y1:250,x2:760,y2:420,kind:'solid'},
+  {x1:760,y1:420,x2:760,y2:590,kind:'solid'},
+  {x1:500,y1:250,x2:560,y2:250,kind:'solid'}, {x1:560,y1:250,x2:615,y2:250,kind:'door'},
+  {x1:615,y1:250,x2:760,y2:250,kind:'solid'},
+  {x1:630,y1:250,x2:630,y2:290,kind:'solid'}, {x1:630,y1:290,x2:630,y2:340,kind:'door'},
+  {x1:630,y1:340,x2:630,y2:420,kind:'solid'},
+  {x1:30,y1:330,x2:200,y2:330,kind:'solid'}, {x1:200,y1:330,x2:270,y2:330,kind:'door'},
+  {x1:270,y1:330,x2:500,y2:330,kind:'solid'},
+  {x1:500,y1:420,x2:660,y2:420,kind:'solid'}, {x1:660,y1:420,x2:720,y2:420,kind:'door'},
+  {x1:720,y1:420,x2:760,y2:420,kind:'solid'},
+];
+let FURNITURE = P && P.FURNITURE ? P.FURNITURE : [
+  {name:'沙发',room:'客厅',x1:90,y1:80,x2:240,y2:135}, {name:'茶几',room:'客厅',x1:160,y1:190,x2:260,y2:235},
+  {name:'电视柜',room:'客厅',x1:60,y1:260,x2:170,y2:295}, {name:'床',room:'卧室',x1:80,y1:390,x2:230,y2:510},
+  {name:'书桌',room:'卧室',x1:320,y1:380,x2:440,y2:435}, {name:'料理台',room:'厨房',x1:540,y1:60,x2:720,y2:102},
+  {name:'餐桌',room:'厨房',x1:560,y1:160,x2:670,y2:220}, {name:'浴缸',room:'浴室',x1:650,y1:290,x2:740,y2:400},
+  {name:'洗手台',room:'厕所',x1:510,y1:280,x2:580,y2:325}, {name:'洗衣机',room:'阳台',x1:790,y1:490,x2:870,y2:560},
+  {name:'阳台椅',room:'阳台',x1:830,y1:110,x2:910,y2:160},
+];
+
+let state = { clock:'20:30', actors:[] };
+let roster = [], cards = [], groups = [], roomGroups = {}, activeGroupId = '';
+let rules = P ? JSON.parse(JSON.stringify(P.DEFAULT_RULES)) : [];
+let cfg = P ? Object.assign({}, P.DEFAULT_CFG) : { distanceLoss:0.11, clearThreshold:44, muffledThreshold:22, hearFloor:-16, sightRange:340, fov:68, doorPeerRange:140, doorDepth:120, anchorRadius:90 };
+let lore = '', overview = [];
+let loreDirty = false; // 用户正在编辑但尚未保存时，禁止被 init 的空世界观覆盖
+let selectedId = null, viewerId = null, speakerId = null, messages = [], busy = false;
+let lastInitAt = 0;
+
+const $ = (id) => document.getElementById(id);
+const parentTarget = () => (window.parent && window.parent !== window) ? window.parent : window.opener;
+const send = (type, extra) => {
+  const t = parentTarget();
+  if (t) t.postMessage(Object.assign({ module:MODULE, type, state }, extra || {}), location.origin);
+};
+const el = (tag, attrs, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const roomAt = (x, y) => P ? P.roomAt(x, y, ROOM_RECTS) : (ROOM_RECTS.find(r => x>=r[1]&&x<=r[3]&&y>=r[2]&&y<=r[4]) || ROOM_RECTS[0])[0];
+const castRay = (ox, oy, ang, max) => P ? P.castRay(ox, oy, ang, max, WALLS) : {d:max,kind:'none'};
+const sightLevel = (a, b) => P ? P.sightDetail(a, b, cfg, WALLS).level : 'none';
+const hearLevel = (src, dst, ev) => P ? P.hearLevel(src, dst, ev, cfg, WALLS) : 'none';
+const hearDetail = (src, dst, ev) => P ? P.hearDetail(src, dst, ev, cfg, WALLS) : { level:'none', keep:0, heard:'' };
+const parseTags = (text) => P ? P.parseTags(text, rules, roster) : { effective:{volume:60,radius:360,solid:42,frosted:22,door:4,targetOnly:false,label:'正常'}, rulesApplied:[], targetNames:[], unknownTags:[] };
+
+function currentSpeech(text) {
+  const raw = text || (messages.length ? messages[messages.length-1].mes : '');
+  const clean = P ? P.stripMoveTags(raw).text : raw;
+  const parsed = parseTags(clean);
+  return Object.assign({}, parsed.effective, {
+    speaker: messages.length ? messages[messages.length-1].name : '',
+    text: clean, cleanText: P ? P.stripTags(clean) : clean,
+    targetNames: parsed.targetNames, rulesApplied: parsed.rulesApplied, unknownTags: parsed.unknownTags,
+  });
+}
+
+function applyMapGeometry(nextId, name, rooms, rects, walls, furniture) {
+  const changed = String(nextId || '') !== String(mapId || '');
+  mapId = String(nextId || mapId || 'house');
+  if (name) mapName = String(name);
+  if (Array.isArray(rooms) && rooms.length) ROOMS = rooms;
+  if (Array.isArray(rects) && rects.length) ROOM_RECTS = rects;
+  if (Array.isArray(walls) && walls.length) WALLS = walls;
+  if (Array.isArray(furniture)) FURNITURE = furniture;
+  if (P && P.getMap) {
+    const mp = P.getMap(mapId);
+    ROOMS = mp.rooms; ROOM_RECTS = mp.roomRects; WALLS = mp.walls; FURNITURE = mp.furniture;
+    mapName = mp.name || mapName; mapFloor = mp.floor || '#faf7f1'; mapTint = mp.roomTint || null;
+  }
+  cfg = Object.assign({}, cfg, { mapId });
+  if (changed) drawBase();
+  updateMapName();
+}
+
+/* ---------------- 2.5D 等距投影渲染（物理坐标仍用平面 x/y，仅表现层做 2.5D） ---------------- */
+// 世界坐标 30..970 × 30..590 → 等距 30° 俯视；z 为拔高像素（墙/家具挤出高度）
+const ISO = { k:0.70, c:Math.cos(Math.PI/6), s:0.5, ox:385, oy:48 };
+const WH = 44; // 墙高
+const iso = (x, y, z) => {
+  const dx = x - 30, dy = y - 30;
+  return { x: ISO.ox + ISO.k * (dx - dy) * ISO.c, y: ISO.oy + ISO.k * (dx + dy) * ISO.s - (z || 0) };
+};
+const isoPts = (arr) => arr.map(([x, y, z]) => { const p = iso(x, y, z || 0); return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+const unIso = (sx, sy) => {
+  const u = (sx - ISO.ox) / (ISO.k * ISO.c);
+  const v = (sy - ISO.oy) / (ISO.k * ISO.s);
+  return { x: 30 + (u + v) / 2, y: 30 + (v - u) / 2 };
+};
+const FURN_H = { '冰箱':34, '衣柜':34, '书架':30, '鞋柜':22, '料理台':22, '电视柜':16, '沙发':20, '床':13, '书桌':18, '餐桌':18, '浴缸':18, '洗手台':15, '洗衣机':22, '茶几':12, '床头柜':14, '马桶':16, '收纳柜':26, '阳台椅':14 };
+const furnH = (f) => (FURN_H[f.name] !== undefined ? FURN_H[f.name] : 15);
+
+/* 地面 + 挤出墙体 + 挤出家具，按深度从远到近绘制（画家算法，远 = x+y 小） */
+function drawBase() {
+  const floor = $('floor'), scene = $('furniture'), walls = $('walls'), labels = $('labels');
+  floor.innerHTML = ''; scene.innerHTML = ''; walls.innerHTML = ''; labels.innerHTML = '';
+
+  // 地台：外轮廓 + 向下 10px 的侧厚，制造“板子”层次
+  const outer = [[30,30],[970,30],[970,590],[30,590]];
+  const slabs = [[30,30,0],[970,30,0],[970,590,0],[30,590,0]];
+  floor.appendChild(el('polygon', { points: isoPts(slabs.map(([x,y]) => [x,y,-12])), fill:'#bfb4a2', opacity:'.55' }));
+  floor.appendChild(el('polygon', { points: isoPts(outer), fill:mapFloor || '#faf7f1', stroke:'#b9ad9b', 'stroke-width':1.2 }));
+
+  // 房间分色地面
+  ROOM_RECTS.forEach(([name,x1,y1,x2,y2]) => {
+    const tint = mapTint && mapTint[name];
+    floor.appendChild(el('polygon', {
+      points: isoPts([[x1,y1],[x2,y1],[x2,y2],[x1,y2]]),
+      fill: tint || (mapTint ? '#f2ede3' : 'none'), 'fill-opacity': tint ? '.85' : '.28',
+      stroke: '#cfc5b5', 'stroke-width':'.8', 'stroke-dasharray':'3 4',
+    }));
+  });
+
+  // 门洞 / 入户门：地面上的门槛虚线
+  WALLS.forEach((w) => {
+    if (w.kind !== 'door') return;
+    const a = iso(w.x1, w.y1), b = iso(w.x2, w.y2);
+    floor.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:b.x.toFixed(1), y2:b.y.toFixed(1), stroke:'#c8a97c', 'stroke-width':3, 'stroke-dasharray':'6 5', 'stroke-linecap':'round' }));
+  });
+
+  // ---- 收集家具与墙体，按深度排序后统一画在 scene 层 ----
+  const items = [];
+  FURNITURE.forEach((f) => {
+    items.push({ key: (f.x1 + f.x2 + f.y1 + f.y2) / 2 - 60, kind:'furn', f });
+  });
+  WALLS.forEach((w) => {
+    if (w.kind === 'door') return;
+    items.push({ key: (w.x1 + w.x2 + w.y1 + w.y2) / 2 - 60, kind:'wall', w });
+  });
+  items.sort((a, b) => a.key - b.key);
+
+  items.forEach((it) => {
+    if (it.kind === 'furn') {
+      const f = it.f, H = furnH(f);
+      const cx = (f.x1 + f.x2) / 2, cy = (f.y1 + f.y2) / 2;
+      // 地面投影阴影
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1+7,f.y1+7],[f.x2+7,f.y1+7],[f.x2+7,f.y2+7],[f.x1+7,f.y2+7]]), fill:'#3a2f22', 'fill-opacity':'.13' }));
+      // 侧面（y=y2 面 与 x=x2 面）
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1,f.y2,0],[f.x2,f.y2,0],[f.x2,f.y2,H],[f.x1,f.y2,H]]), fill:'#d3c7b4', stroke:'#b6a993', 'stroke-width':.8 }));
+      scene.appendChild(el('polygon', { points: isoPts([[f.x2,f.y1,0],[f.x2,f.y2,0],[f.x2,f.y2,H],[f.x2,f.y1,H]]), fill:'#c2b39d', stroke:'#b6a993', 'stroke-width':.8 }));
+      // 顶面
+      scene.appendChild(el('polygon', { points: isoPts([[f.x1,f.y1,H],[f.x2,f.y1,H],[f.x2,f.y2,H],[f.x1,f.y2,H]]), fill:'#f0e9dc', stroke:'#b6a993', 'stroke-width':.9 }));
+      const w = f.x2 - f.x1, h = f.y2 - f.y1;
+      if (w >= 52 && h >= 24) {
+        const tp = iso(cx, cy, H);
+        scene.appendChild(el('text', { x:tp.x.toFixed(1), y:(tp.y+3.5).toFixed(1), 'text-anchor':'middle', fill:'#8b7e6c', 'font-size':10.5, 'pointer-events':'none' }, f.name));
+      }
+    } else {
+      const w = it.w;
+      const isFrost = w.kind === 'frosted';
+      if (isFrost) {
+        const face = isoPts([[w.x1,w.y1,0],[w.x2,w.y2,0],[w.x2,w.y2,WH*0.78],[w.x1,w.y1,WH*0.78]]);
+        scene.appendChild(el('polygon', { points: face, fill:'#cfe3e8', 'fill-opacity':'.82', stroke:'#7ea8b4', 'stroke-width':1.4 }));
+        const topA = iso(w.x1, w.y1, WH*0.78), topB = iso(w.x2, w.y2, WH*0.78);
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#f2f8f9', 'stroke-width':4.5, 'stroke-linecap':'square' }));
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#7ea8b4', 'stroke-width':1, 'stroke-linecap':'square' }));
+      } else {
+        const face = isoPts([[w.x1,w.y1,0],[w.x2,w.y2,0],[w.x2,w.y2,WH],[w.x1,w.y1,WH]]);
+        scene.appendChild(el('polygon', { points: face, fill:'#c7bdac', stroke:'#9b8c78', 'stroke-width':1 }));
+        const topA = iso(w.x1, w.y1, WH), topB = iso(w.x2, w.y2, WH);
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#f4efe6', 'stroke-width':5, 'stroke-linecap':'square' }));
+        scene.appendChild(el('line', { x1:topA.x.toFixed(1), y1:topA.y.toFixed(1), x2:topB.x.toFixed(1), y2:topB.y.toFixed(1), stroke:'#9b8c78', 'stroke-width':.9, 'stroke-linecap':'square' }));
+      }
+    }
+  });
+
+  // 房间名牌（最上层，白描边保证可读）
+  ROOM_RECTS.forEach(([name,x1,y1,x2,y2]) => {
+    const p = iso((x1 + x2) / 2, (y1 + y2) / 2);
+    labels.appendChild(el('text', {
+      x:p.x.toFixed(1), y:(p.y + 4).toFixed(1), 'text-anchor':'middle', fill:'#867c6e',
+      'font-size':12, 'font-weight':700, 'pointer-events':'none', 'paint-order':'stroke', stroke:'#fffdf8', 'stroke-width':3,
+    }, name));
+  });
+  updateMapName();
+}
+
+function updateMapName() {
+  const mn = $('map-name');
+  if (mn) mn.textContent = '地图：' + mapName;
+}
+
+function drawOverlay() {
+  const g = $('overlay'); g.innerHTML = '';
+  const v = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const sp = state.actors.find(a => a.id === speakerId) || v;
+  if (!v) return;
+  const fa = (v.facing||0)*Math.PI/180, half = (cfg.fov||68)*Math.PI/180, rays = 28;
+  const pts = [isoPts([[v.x, v.y, 0]])];
+  for (let i=0;i<=rays;i++) {
+    const ang = fa - half + (2*half)*i/rays;
+    const hit = castRay(v.x, v.y, ang, cfg.sightRange||340);
+    pts.push(isoPts([[v.x + Math.cos(ang)*hit.d, v.y + Math.sin(ang)*hit.d, 0]]));
+  }
+  pts.push(isoPts([[v.x, v.y, 0]]));
+  g.appendChild(el('polygon', { points:pts.join(' '), fill:'#f0c07a', 'fill-opacity':'.18', stroke:'#e0a94e', 'stroke-opacity':'.35', 'stroke-width':1 }));
+  for (const b of state.actors) {
+    if (b.id === v.id) continue;
+    const lv = sightLevel(v, b);
+    if (lv === 'none') continue;
+    const a = iso(v.x, v.y), c = iso(b.x, b.y);
+    g.appendChild(el('line', { x1:a.x.toFixed(1), y1:a.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:lv==='clear'?'#3c8c72':'#d08a35', 'stroke-width':2, 'stroke-dasharray':lv==='clear'?'':'6 5', 'stroke-opacity':'.85' }));
+  }
+  if (sp) {
+    // 声音范围圈：平面圆投影成等距椭圆
+    const ring = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = i / 40 * Math.PI * 2;
+      ring.push(isoPts([[sp.x + Math.cos(a) * 150, sp.y + Math.sin(a) * 150, 0]]));
+    }
+    g.appendChild(el('polygon', { points: ring.join(' '), fill:'none', stroke:'#6f8fb5', 'stroke-width':1.2, 'stroke-dasharray':'4 6', 'stroke-opacity':'.55' }));
+    const ev = currentSpeech();
+    const sp0 = iso(sp.x, sp.y);
+    for (const b of state.actors) {
+      if (b.id === sp.id) continue;
+      const hl = hearLevel(sp, b, ev);
+      if (hl === 'none') continue;
+      const c = iso(b.x, b.y);
+      g.appendChild(el('line', { x1:sp0.x.toFixed(1), y1:sp0.y.toFixed(1), x2:c.x.toFixed(1), y2:c.y.toFixed(1), stroke:hl==='clear'?'#3f7ec4':'#b59a6e', 'stroke-width':hl==='clear'?2.2:1.4, 'stroke-dasharray':'2 7', 'stroke-opacity':'.8' }));
+    }
+  }
+}
+
+function drawActors() {
+  const g = $('actors'); g.innerHTML = '';
+  const defs = $('map').querySelector('defs');
+  defs.querySelectorAll('clipPath').forEach(n => n.remove());
+  // 远的先画，近的压在上面
+  const ordered = state.actors.slice().sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  ordered.forEach((a) => {
+    const base = iso(a.x, a.y), bx = base.x, by = base.y;
+    const cy = by - 22; // 站立后的人物圆心（billboard）
+    const grp = el('g', {'data-id':a.id,style:'cursor:grab'});
+    // 脚下影子（远近变化的椭圆）
+    grp.appendChild(el('ellipse', { cx:bx.toFixed(1), cy:by.toFixed(1), rx:16, ry:6.5, fill:'#2b241a', 'fill-opacity':'.18' }));
+    // 朝向：地面上的小箭头
+    const ang = (a.facing || 0) * Math.PI / 180;
+    const fx = a.x + Math.cos(ang) * 26, fy = a.y + Math.sin(ang) * 26;
+    const fp = iso(fx, fy);
+    grp.appendChild(el('line', { x1:bx.toFixed(1), y1:by.toFixed(1), x2:fp.x.toFixed(1), y2:fp.y.toFixed(1), stroke:'#b5653a', 'stroke-width':2.6, 'stroke-linecap':'round', 'stroke-opacity':'.9' }));
+    grp.appendChild(el('circle', { cx:bx.toFixed(1), cy:cy.toFixed(1), r:16, fill:a.id===selectedId?'#fff0e4':'#fffdf9', stroke:a.id===selectedId?'#b5653a':'#7c7468', 'stroke-width':a.id===selectedId?3:2 }));
+    if (a.avatar) {
+      const cid = 'clip-'+String(a.id).replace(/[^a-zA-Z0-9_-]/g,'');
+      const cp = el('clipPath', {id:cid}); cp.appendChild(el('circle',{cx:bx.toFixed(1),cy:cy.toFixed(1),r:15})); defs.appendChild(cp);
+      grp.appendChild(el('image', {href:a.avatar,x:(bx-16).toFixed(1),y:(cy-16).toFixed(1),width:32,height:32,'clip-path':'url(#'+cid+')',preserveAspectRatio:'xMidYMid slice'}));
+    } else grp.appendChild(el('circle', {cx:bx.toFixed(1),cy:cy.toFixed(1),r:6,fill:a.id===viewerId?'#3c6e71':'#b5653a'}));
+    grp.appendChild(el('text', {x:bx.toFixed(1),y:(cy-21).toFixed(1),'text-anchor':'middle',fill:'#2b2823','font-size':12,'font-weight':700,'paint-order':'stroke',stroke:'#fffdf9','stroke-width':3}, a.name));
+    grp.addEventListener('pointerdown', (e) => { e.stopPropagation(); selectActor(a.id); startDrag(e, a.id); });
+    g.appendChild(grp);
+  });
+}
+
+/* ---------------- 感知预览（本地与注入同源） ---------------- */
+function snapshotText() {
+  const me = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const lines = [
+    `[本房间世界观 / 剧本设定]\n${lore || '（未填写）'}`,
+    `[空间事实 · 时钟 ${state.clock || '--:--'}]`,
+    `在场角色：${state.actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
+    `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声。`,
+  ];
+  lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
+  if (me) {
+    const ev = currentSpeech();
+    const v = P && P.visualFor ? P.visualFor(me, state.actors, cfg) : null;
+    const sight = v ? v.sight : state.actors.filter(b => b.id !== me.id).map(b => ({ name:b.name, room:b.room, level:sightLevel(me,b) }));
+    const s = sight.filter(x=>x.level==='clear').map(x=>`清晰看见<${x.name}>(${x.room}${x.anchor?'·'+x.anchor+'旁':''}${x.via==='door'?'·门洞':''})`)
+      .concat(sight.filter(x=>x.level==='silhouette').map(x=>`透过磨砂玻璃看见<${x.name}>的轮廓(${x.room})`));
+    const blind = sight.filter(x=>x.level==='none').map(x=>x.name);
+    const furn = v ? (v.furniture || []).slice(0,4) : [];
+    let furnLine = furn.join('；');
+    if (sight.some(x=>x.level==='silhouette') && !furn.some(x=>x.includes('经门洞'))) furnLine = furnLine ? furnLine+'；隔磨砂玻璃仅见人影与光亮，无法辨认陈设' : '隔磨砂玻璃仅见人影与光亮，无法辨认陈设';
+    const src = state.actors.find(a => a.name === ev.speaker);
+    let hearLine = '无', heardLine = '';
+    if (src && src.name !== me.name) {
+      const d = P ? P.hearDetail(src, me, ev, cfg) : { level:hearLevel(src,me,ev), keep:1 };
+      if (d.level !== 'none') {
+        const q = d.level === 'clear' ? '完整' : d.level === 'muffled' ? '发闷漏字' : '只剩零星残字';
+        const heard = P ? P.fragmentText(ev.text, d.keep, src.name+'->'+me.name) : ev.cleanText;
+        hearLine = d.level === 'clear' ? `听清<${src.name}>` : `隐约听见<${src.name}>(${q})`;
+        heardLine = `你听见<${src.name}>的话（${q}）：「${heard}」`;
+        if (ev.rulesApplied && ev.rulesApplied.length) heardLine += `\n这句话的发声方式：${ev.rulesApplied.join(' + ')}${ev.targetNames.length ? '；定向对象：'+ev.targetNames.join('、') : ''}`;
+      }
+    }
+    const ownRoom = (P && P.roomAt ? P.roomAt(me.x, me.y, ROOM_RECTS) : '') || me.room;
+    const ownAnchor = (P && P.nearestFurniture) ? P.nearestFurniture(me, cfg) : null;
+    lines.push(`[你 = <${me.name}> 此刻的视野 · 只属于你 · 本轮最后追加]`);
+    lines.push(`你所在：${ownRoom}${ownAnchor ? '·' + ownAnchor + '旁' : ''}`);
+    lines.push(`视线：${s.length ? s.join('、') : '无清晰目标'}${blind.length ? '；看不到['+blind.join('、')+']' : ''}`);
+    if (furnLine) lines.push(`可见陈设：${furnLine}`);
+    lines.push(`听觉：${hearLine}`);
+    if (heardLine) lines.push(heardLine);
+  }
+  return lines.join('\n');
+}
+
+function localOverview() {
+  if (!P) return [];
+  const ev = currentSpeech();
+  const src = state.actors.find(a => a.name === ev.speaker);
+  return state.actors.map(a => {
+    const v = P && P.visualFor ? P.visualFor(a, state.actors, cfg) : { sight: P.perceptionFor(a, state.actors, ev, cfg).sight };
+    const s = v.sight.map(x => x.level==='clear' ? `看见<${x.name}>(${x.room}${x.anchor?'·'+x.anchor+'旁':''}${x.via==='door'?'·门洞':''})` : x.level==='silhouette' ? `轮廓<${x.name}>(${x.room})` : null).filter(Boolean).join('、') || '无';
+    let h = '无';
+    if (src && src.name !== a.name) {
+      const d = P.hearDetail(src, a, ev, cfg);
+      if (d.level !== 'none') {
+        const heard = P.fragmentText(ev.text, d.keep, src.name+'->'+a.name);
+        h = d.level==='clear' ? `听清<${src.name}>：「${heard}」` : d.level==='muffled' ? `闷声漏字<${src.name}>「${heard}」` : `残字<${src.name}>「${heard}」`;
+      }
+    }
+    return `<${a.name}> 视线：${s} ｜ 听觉：${h}`;
+  });
+}
+function renderOverview() {
+  const list = overview.length ? overview : localOverview();
+  $('overview-list').innerHTML = list.map(l => '<span>' + esc(l) + '</span>').join('') || '<span>（暂无角色）</span>';
+}
+
+function renderControls() {
+  const opts = state.actors.map(a => '<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join('');
+  $('viewer').innerHTML = opts; if (viewerId) $('viewer').value = viewerId;
+  $('speaker').innerHTML = opts; if (speakerId) $('speaker').value = speakerId;
+  const mine = Object.values(roomGroups);
+  const inGroupCount = cards.filter(c => c.inGroup).length;
+  const gopts = '<option value="">（单聊 · 未绑定房间）</option>' + groups.map(g =>
+    '<option value="'+esc(g.id)+'">'+esc(g.name)+(mine.includes(g.id)?' ·房间':'')+'（'+((g.id === activeGroupId && inGroupCount) || g.members.length || 0)+'人）</option>').join('');
+  $('group-pick').innerHTML = gopts; $('group-pick').value = activeGroupId;
+  const used = new Set(state.actors.map(a => a.name));
+  const pickable = activeGroupId ? cards.filter(c => c.isUser || c.inGroup) : cards;
+  $('card-pick').innerHTML = pickable.length
+    ? pickable.map(c => '<option value="'+cards.indexOf(c)+'">'+esc(c.name)+(c.isUser?'（我）':used.has(c.name)?'（已在房间）':'')+'</option>').join('')
+    : '<option value="">（未检测到角色卡）</option>';
+  $('chat-as').innerHTML = roster.concat(state.actors.map(a=>a.name).filter(n=>!roster.includes(n)))
+    .map(n => '<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
+  $('btn-sync-group').disabled = !activeGroupId;
+  $('btn-room-del').disabled = !activeGroupId;
+}
+function renderSenseMini() {
+  const v = state.actors.find(a => a.id === viewerId) || state.actors[0];
+  const ev = currentSpeech();
+  if (!v) { $('sense-mini').textContent = '暂无角色'; return; }
+  const vw = P && P.visualFor ? P.visualFor(v, state.actors, cfg) : null;
+  const pc = P && P.perceptionFor ? P.perceptionFor(v, state.actors, ev, cfg) : null;
+  const s = vw ? vw.sight.map(x => x.level==='clear' ? '看见 '+x.name+(x.via==='door'?'（门洞）':'') : x.level==='silhouette' ? '轮廓 '+x.name : null).filter(Boolean).join(' · ')
+    : (pc ? pc.sight.map(x => x.level==='clear' ? '看见 '+x.name : x.level==='silhouette' ? '轮廓 '+x.name : null).filter(Boolean).join(' · ')
+      : state.actors.filter(b=>b.id!==v.id).map(b => sightLevel(v,b) === 'clear' ? '看见 '+b.name : sightLevel(v,b) === 'silhouette' ? '轮廓 '+b.name : null).filter(Boolean).join(' · '));
+  const h = pc ? (pc.hear || []).map(x => x.level==='clear' ? '听清 '+x.name : x.level==='muffled' ? '闷声漏字 '+x.name : x.level==='fragment' ? '残字 '+x.name : null).filter(Boolean).join(' · ')
+    : state.actors.filter(b=>b.id!==v.id).map(b => { const l = hearLevel(b,v,ev); return l==='clear'?'听清 '+b.name:l==='muffled'?'闷声漏字 '+b.name:null; }).filter(Boolean).join(' · ');
+  const src = state.actors.find(a => a.name === ev.speaker);
+  const d = P && src && src.name !== v.name ? P.hearDetail(src, v, ev, cfg) : null;
+  const own = d && d.level !== 'none' ? { level:d.level, heard:P.fragmentText(ev.text, d.keep, src.name+'->'+v.name) } : null;
+  $('sense-mini').innerHTML = '<b>独占视角：'+esc(v.name)+'</b><br>视线：'+esc(s||'无')+'<br>听觉：'+esc(h||'无')
+    + (own && own.level !== 'clear' ? '<br>听到的残句：'+esc(own.heard) : '');
+}
+function renderChat() {
+  const log = $('chat-log'); log.innerHTML = '';
+  messages.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'msg' + (m.is_user || m.name === (roster[0]||'我') ? ' me' : '');
+    div.innerHTML = '<span class="who"></span><span class="txt"></span>';
+    div.querySelector('.who').textContent = m.name || '?';
+    div.querySelector('.txt').textContent = m.mes || '';
+    log.appendChild(div);
+  });
+  log.scrollTop = log.scrollHeight;
+}
+function renderRuleRows() {
+  $('rule-rows').innerHTML = rules.map((r, i) =>
+    '<tr data-i="'+i+'">' +
+    '<td><input type="checkbox" data-k="enabled" '+(r.enabled!==false?'checked':'')+'></td>' +
+    '<td><input type="text" data-k="word" value="'+esc(r.word||'')+'"></td>' +
+    '<td><input type="number" data-k="volume" value="'+(r.volume??60)+'"></td>' +
+    '<td><input type="number" data-k="radius" value="'+(r.radius??340)+'"></td>' +
+    '<td><input type="number" data-k="solid" value="'+(r.solid??42)+'"></td>' +
+    '<td><input type="number" data-k="frosted" value="'+(r.frosted??22)+'"></td>' +
+    '<td><input type="number" data-k="door" value="'+(r.door??4)+'"></td>' +
+    '<td><input type="checkbox" data-k="targetOnly" '+(r.targetOnly?'checked':'')+'></td>' +
+    '<td><input type="text" data-k="note" value="'+esc(r.note||'')+'" style="min-width:150px"></td>' +
+    '</tr>').join('');
+  for (const k of Object.keys(cfg)) {
+    const inp = $('cfg-' + k); if (inp) inp.value = cfg[k];
+  }
+}
+function render(full) {
+  $('clock').value = state.clock || '';
+  if (full) renderControls();
+  drawOverlay(); drawActors();
+  renderSenseMini();
+  const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
+  if (cur) selectedId = cur.id;
+  $('sel-name').textContent = cur ? cur.name : '（无）';
+  $('btn-del').disabled = !cur;
+  $('snapshot').value = snapshotText();
+  renderOverview();
+  const ev = currentSpeech();
+  $('speech-preview').textContent = '声源规则：' + (ev.label || (ev.rulesApplied.length ? ev.rulesApplied.join(' + ') : '正常'))
+    + ' · 音量 ' + ev.volume + ' · 半径 ' + ev.radius + 'px'
+    + (ev.targetNames.length ? ' · 定向[' + ev.targetNames.join('、') + ']' : '');
+}
+function commit(toParent) {
+  if (!state.actors.length) {
+    const sp0 = (P && P.suggestSpot) ? P.suggestSpot(mapId, '客厅', 0) : { room:'客厅', x:240, y:180 };
+    state.actors.push({ id:'a1', name:(roster[0]||'我'), cardId:'', avatar:'', room:sp0.room, x:sp0.x, y:sp0.y, facing:0 });
+  }
+  if (!selectedId || !state.actors.some(a=>a.id===selectedId)) selectedId = state.actors[0].id;
+  if (!viewerId || !state.actors.some(a=>a.id===viewerId)) viewerId = selectedId;
+  if (!speakerId || !state.actors.some(a=>a.id===speakerId)) speakerId = selectedId;
+  try { if (!parentTarget()) localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e) {}
+  render(false);
+  if (toParent !== false) send('state', { viewerName: (state.actors.find(a=>a.id===viewerId)||{}).name });
+}
+function selectActor(id) {
+  selectedId = id; viewerId = id; speakerId = id;
+  render(false);
+}
+
+function svgPoint(e) {
+  const svg = $('map'), pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  // 屏幕点 → 等距地平面反投影（z=0）
+  const w = unIso(p.x, p.y);
+  return { x:Math.round(Math.max(45,Math.min(955,w.x))), y:Math.round(Math.max(45,Math.min(575,w.y))) };
+}
+function startDrag(e, id) {
+  const a = state.actors.find(x => x.id === id); if (!a) return;
+  const move = (ev) => {
+    const p = svgPoint(ev), dx = p.x-a.x, dy = p.y-a.y;
+    if (Math.hypot(dx,dy) > 3) a.facing = Math.round(((Math.atan2(dy,dx)*180/Math.PI)+360)%360);
+    a.x = p.x; a.y = p.y; a.room = roomAt(p.x, p.y);
+    commit(false);
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); commit(true); };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+
+/* ---------------- 事件 ---------------- */
+$('clock').addEventListener('input', (e) => { state.clock = e.target.value; commit(true); });
+$('viewer').addEventListener('change', (e) => { viewerId = e.target.value; render(false); send('state', { viewerName:(state.actors.find(a=>a.id===viewerId)||{}).name }); });
+$('speaker').addEventListener('change', (e) => { speakerId = e.target.value; render(false); });
+$('map').addEventListener('pointerdown', (e) => {
+  const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
+  const p = svgPoint(e); a.x = p.x; a.y = p.y; a.room = roomAt(p.x,p.y); commit(true);
+});
+$('group-pick').addEventListener('change', (e) => {
+  activeGroupId = e.target.value;
+  send('group:open', { groupId: activeGroupId });
+  $('chat-status').textContent = activeGroupId ? '切换房间中…' : '切换单聊中…';
+});
+$('btn-room-new').addEventListener('click', () => {
+  if (!parentTarget()) { $('chat-notice').textContent = '请在酒馆扩展面板内创建房间（独立预览不连酒馆）'; return; }
+  $('room-create-bar').style.display = 'flex';
+  $('room-new-name').value = '房间 ' + (groups.length + 1);
+  $('room-new-name').focus();
+});
+$('btn-room-cancel').addEventListener('click', () => { $('room-create-bar').style.display = 'none'; });
+$('btn-room-create').addEventListener('click', () => {
+  const name = $('room-new-name').value.trim(); if (!name) return;
+  $('btn-room-create').disabled = true;
+  send('room:create', { name });
+  $('chat-status').textContent = '正在酒馆创建群聊…';
+});
+$('room-new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-room-create').click(); });
+$('btn-room-del').addEventListener('click', () => {
+  if (!activeGroupId) return;
+  const g = groups.find(x => x.id === activeGroupId);
+  if (!confirm('删除房间「' + (g ? g.name : '') + '」及酒馆中对应的群聊与聊天记录？此操作不可撤销。')) return;
+  send('room:delete', { groupId: activeGroupId });
+  $('chat-status').textContent = '正在删除房间与群聊…';
+});
+$('btn-card-add').addEventListener('click', () => {
+  const c = cards[Number($('card-pick').value)];
+  if (!c) { $('chat-notice').textContent = '尚未从酒馆同步到角色卡'; return; }
+  const exist = state.actors.find(a => a.name === c.name);
+  if (exist) { selectActor(exist.id); $('chat-notice').textContent = '「'+c.name+'」已在房间里，已选中'; return; }
+  const spots = [[150,140],[340,150],[250,250],[400,270],[180,430],[360,470],[560,120],[660,180],[560,470],[860,160],[860,420]];
+  const spotAt = (i, room) => (P && P.suggestSpot) ? P.suggestSpot(mapId, room, i) : { x:spots[i % spots.length][0], y:spots[i % spots.length][1], room: roomAt(spots[i % spots.length][0], spots[i % spots.length][1]) };
+  const [x,y] = spots[state.actors.length % spots.length];
+  const sp = spotAt(state.actors.length, '客厅');
+  const id = 'a' + Date.now().toString(36);
+  state.actors.push({ id, name:c.name, cardId:c.id||'', avatar:c.avatar||'', room:sp.room, x:sp.x, y:sp.y, facing:180 });
+  selectedId = viewerId = speakerId = id;
+  commit(true); renderControls();
+  $('chat-notice').textContent = '已加入「'+c.name+'」';
+});
+$('btn-refresh').addEventListener('click', () => {
+  const btn = $('btn-refresh');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = '刷新中…';
+  const t0 = Date.now();
+  lastInitAt = 0;
+  try { if (parentTarget()) send('ready'); } catch (e) {}
+  const done = () => {
+    btn.disabled = false; btn.textContent = old;
+    $('chat-notice').textContent = '已向酒馆重新同步 · ' + new Date().toLocaleTimeString('zh-CN', { hour12:false });
+  };
+  const check = () => {
+    if (lastInitAt && lastInitAt >= t0) { done(); return; }
+    if (Date.now() - t0 >= 1500) { location.reload(); return; }
+    setTimeout(check, 120);
+  };
+  setTimeout(check, 120);
+});
+$('btn-sync-group').addEventListener('click', () => {
+  const incoming = cards.filter(c => c.inGroup && !state.actors.some(a => a.name === c.name));
+  if (!incoming.length) { $('chat-notice').textContent = '群成员已全部在房间里'; return; }
+  const spots = [[150,140],[340,150],[250,250],[400,270],[180,430],[360,470],[560,120],[660,180],[560,470],[860,160],[860,420]];
+  incoming.forEach((c,k) => {
+    const n = state.actors.length+k;
+    const sp = (P && P.suggestSpot) ? P.suggestSpot(mapId, null, n) : { x:spots[n % spots.length][0], y:spots[n % spots.length][1], room:'客厅' };
+    state.actors.push({ id:'a'+Date.now().toString(36)+k, name:c.name, cardId:c.id||'', avatar:c.avatar||'', room:sp.room, x:sp.x, y:sp.y, facing:180 });
+  });
+  commit(true); renderControls();
+  $('chat-notice').textContent = '已同步 ' + incoming.length + ' 名群成员到房间';
+});
+$('btn-del').addEventListener('click', () => {
+  const a = state.actors.find(x=>x.id===selectedId); if (!a) return;
+  state.actors = state.actors.filter(x=>x.id!==a.id);
+  selectedId = viewerId = speakerId = state.actors.length ? state.actors[0].id : null;
+  commit(true); renderControls();
+});
+$('lore-text').addEventListener('input', () => { loreDirty = true; });
+$('btn-lore-save').addEventListener('click', () => {
+  lore = $('lore-text').value;
+  loreDirty = false;
+  if (parentTarget()) { send('lore:save', { text: lore }); $('lore-status').textContent = '保存中…'; }
+  else {
+    try { localStorage.setItem('house-state:lore', lore); } catch(e) {}
+    $('lore-status').textContent = lore.length ? '已保存到本地草稿 · ' + lore.length + ' 字' : '已清空本地草稿';
+    render(false);
+  }
+});
+$('btn-rule-add').addEventListener('click', () => {
+  rules.push({ word:'新规则', enabled:true, volume:60, radius:360, solid:42, frosted:22, door:4, targetOnly:false, note:'自定义声音规则' });
+  renderRuleRows();
+});
+$('rule-rows').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  const r = rules[Number(tr.dataset.i)]; if (!r) return;
+  const k = e.target.dataset.k; if (!k) return;
+  r[k] = e.target.type === 'checkbox' ? e.target.checked : (k === 'word' || k === 'note' ? e.target.value : Number(e.target.value));
+  render(false);
+});
+$('btn-rule-save').addEventListener('click', () => {
+  for (const k of Object.keys(cfg)) { const inp = $('cfg-'+k); if (inp) cfg[k] = Number(inp.value); }
+  if (parentTarget()) { send('rules:save', { rules, cfg }); $('chat-notice').textContent = '规则与物理参数已保存'; }
+  else { $('chat-notice').textContent = '独立预览仅本地生效'; }
+  render(false);
+});
+
+function doChatSend() {
+  const inp = $('chat-text'), text = inp.value.trim();
+  if (!text || busy) return;
+  const sender = $('chat-as').value || (roster[0] || '我');
+  const asPlayer = $('chat-ai').checked;
+  inp.value = ''; $('chat-notice').textContent = '';
+  if (!parentTarget()) {
+    messages.push({ name:sender, mes:text, is_user:asPlayer });
+    renderChat(); render(false); return;
+  }
+  send('chat:send', { text, sender, asPlayer, groupId: activeGroupId });
+  $('chat-status').textContent = '已发往酒馆';
+}
+$('chat-send').addEventListener('click', doChatSend);
+$('chat-text').addEventListener('input', () => render(false));
+$('chat-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChatSend(); } });
+
+let _lastErr = '', _lastAt = 0;
+function describeErr(err) {
+  if (err == null) return 'null';
+  if (typeof err === 'string') return err;
+  if (err instanceof Error || (err && err.stack)) {
+    const st = String(err.stack || '').trim();
+    if (st) return st;
+    return ((err.name ? err.name + ': ' : '') + (err.message || '')).trim() || String(err);
+  }
+  if (typeof err === 'object') {
+    if (typeof err.status === 'number') {
+      return 'HTTP ' + err.status + (err.statusText ? ' ' + err.statusText : '') + (err.url ? ' ' + err.url : '') + (err.message ? ' | ' + err.message : '');
+    }
+    try {
+      const seen = new WeakSet();
+      const j = JSON.stringify(err, (k, v) => {
+        if (typeof v === 'object' && v !== null) { if (seen.has(v)) return '[circular]'; seen.add(v); }
+        if (typeof v === 'string' && v.length > 300) return v.slice(0, 300) + '…';
+        return v;
+      });
+      if (j && j !== '{}') return j;
+    } catch (e) {}
+    try {
+      const keys = Object.keys(err);
+      if (keys.length) return keys.map(k => k + '=' + String(err[k]).slice(0, 200)).join('; ');
+    } catch (e) {}
+    try { return Object.prototype.toString.call(err) + ' ' + String(err); } catch (e) {}
+  }
+  return String(err);
+}
+function reportViewError(where, err) {
+  const detail = describeErr(err);
+  const msg = '[' + (parentTarget() ? '副屏报错' : '独立预览报错') + '] ' + where + ': ' + detail.slice(0, 600);
+  const now = Date.now();
+  if (msg === _lastErr && now - _lastAt < 5000) return;
+  _lastErr = msg; _lastAt = now;
+  console.error(msg);
+  try {
+    const t = parentTarget();
+    if (t) t.postMessage({ module: MODULE, type: 'view:error', text: msg }, location.origin);
+  } catch (e) {}
+  try { fetch('/api/plugins/house-state-log/perception', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ room:'副屏错误', lines:[msg] }) }).catch(()=>{}); } catch(e) {}
+  try { $('chat-notice').textContent = msg; } catch(e) {}
+}
+function isOwnViewErr(text) { return /house-state|house\.html|physics\.js/i.test(String(text || '')); }
+window.addEventListener('error', (e) => {
+  const src = (e.filename || '') + ' ' + (e.message || '');
+  if (!isOwnViewErr(src)) return;
+  reportViewError(e.message || 'window.error', e.error || e.message);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const d = describeErr(e.reason);
+  if (!isOwnViewErr(d)) return;
+  reportViewError('unhandledrejection', e.reason);
+});
+
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  const d = e.data; if (!d || d.module !== MODULE) return;
+  if (d.type === 'init' && d.state) {
+    lastInitAt = Date.now();
+    if (d.version && d.version !== MY_VERSION) {
+      location.href = location.pathname + '?v=' + encodeURIComponent(d.version);
+      return;
+    }
+    // 地图几何先切换，再套角色位置（否则旧坐标可能被算到错误的房间）
+    applyMapGeometry(d.mapId || (d.cfg && d.cfg.mapId) || mapId, d.mapName,
+      d.rooms, d.roomRects, d.walls, Array.isArray(d.furniture) ? d.furniture : undefined);
+    state = { clock:d.state.clock || '', actors:(d.state.actors || []).map(a => Object.assign({x:240,y:180,facing:0,room:ROOMS[0]}, a)) };
+    roster = Array.isArray(d.cards) ? d.cards.map(c=>c.name) : (Array.isArray(d.roster) ? d.roster : []);
+    cards = Array.isArray(d.cards) ? d.cards : [];
+    const newGroupId = d.activeGroupId || '';
+    const switchedRoom = newGroupId !== activeGroupId;
+    groups = Array.isArray(d.groups) ? d.groups : [];
+    activeGroupId = newGroupId;
+    roomGroups = d.roomGroups && typeof d.roomGroups === 'object' ? d.roomGroups : {};
+    lore = d.lore || '';
+    if (loreDirty && !switchedRoom) {
+      // 保留用户尚未保存的输入，只更新状态提示，防止保存瞬间被并发 init 清空
+      $('lore-status').textContent = '仍有未保存的编辑（点「保存世界观」落盘）';
+    } else {
+      loreDirty = false;
+      $('lore-text').value = lore;
+      $('lore-status').textContent = lore.length ? '已加载本房间世界观 · ' + lore.length + ' 字' : '本房间尚未填写世界观';
+    }
+    overview = Array.isArray(d.overview) ? d.overview : [];
+    if (Array.isArray(d.messages)) { messages = d.messages; renderChat(); }
+    if (Array.isArray(d.rules) && d.rules.length) rules = d.rules;
+    if (d.cfg && typeof d.cfg === 'object') cfg = Object.assign({}, cfg, d.cfg);
+    if (!selectedId || !state.actors.some(a=>a.id===selectedId)) selectedId = state.actors.length ? state.actors[0].id : null;
+    if (!viewerId || !state.actors.some(a=>a.id===viewerId)) viewerId = selectedId;
+    if (!speakerId || !state.actors.some(a=>a.id===speakerId)) speakerId = selectedId;
+    const g = groups.find(x => x.id === activeGroupId);
+    $('sync').textContent = (g ? '房间「'+g.name+'」· '+state.actors.length+' 名在场' : '单聊 · '+state.actors.length+' 名在场') + ' · ' + mapName + (d.version ? ' · v'+d.version : '');
+    updateMapName();
+    render(true); renderRuleRows();
+  } else if (d.type === 'chat:push' && Array.isArray(d.messages)) {
+    messages = d.messages;
+    if (Array.isArray(d.overview)) overview = d.overview;
+    renderChat(); render(false);
+  } else if (d.type === 'room:created') {
+    activeGroupId = d.room && d.room.id ? String(d.room.id) : activeGroupId;
+    $('room-create-bar').style.display = 'none'; $('btn-room-create').disabled = false;
+    $('chat-notice').textContent = (d.room && d.room.reused ? '已打开同名群聊「' : '已在酒馆创建群聊「') + (d.room ? d.room.name : '') + '」，聊天记录与酒馆共用';
+    $('chat-status').textContent = '房间=群聊 · 记录共用';
+  } else if (d.type === 'room:deleted') {
+    activeGroupId = ''; $('chat-notice').textContent = '房间与酒馆群聊已同步删除';
+    $('chat-status').textContent = '已删除房间';
+  } else if (d.type === 'lore:saved') {
+    const incoming = d.text || '';
+    lore = incoming;
+    loreDirty = false;
+    $('lore-text').value = lore;
+    $('lore-status').textContent = (lore.length ? '已保存并注入本房间 · ' + lore.length + ' 字' : '已清空本房间世界观')
+      + (d.key ? '（' + d.key + '）' : '');
+    render(false);
+  } else if (d.type === 'chat:notice') {
+    $('chat-notice').textContent = d.text || '';
+    $('btn-room-create').disabled = false;
+  } else if (d.type === 'chat:busy') {
+    busy = !!d.busy; $('chat-send').disabled = busy;
+    $('chat-status').textContent = busy ? '模型生成中…' : (activeGroupId ? '房间=群聊 · 记录共用' : '与酒馆同步');
+  }
+});
+
+/* ---------------- 初始化 ---------------- */
+drawBase();
+try {
+  const raw = localStorage.getItem(LS_KEY);
+  if (raw && !parentTarget()) { const p = JSON.parse(raw); if (p && Array.isArray(p.actors)) state = p; }
+  const l = localStorage.getItem('house-state:lore');
+  if (l && !parentTarget()) { lore = l; $('lore-text').value = l; $('lore-status').textContent = '已加载本地草稿 · ' + l.length + ' 字'; }
+} catch (e) {}
+if (!state.actors.length) {
+  state = { clock:'20:30', actors:[
+    { id:'a1', name:'我', cardId:'', avatar:'', room:'客厅', x:210, y:190, facing:20 },
+    { id:'a2', name:'角色', cardId:'', avatar:'', room:'厨房', x:620, y:130, facing:200 },
+  ]};
+}
+render(true); renderRuleRows();
+if (parentTarget()) send('ready');
+
+// 副屏独立窗口自动跟随主窗版本，无需手动关闭重开
+let syncBusy = false;
+setInterval(async () => {
+  if (syncBusy) return;
+  syncBusy = true;
+  try {
+    const r = await fetch('./manifest.json?t=' + Date.now(), { cache:'no-store', credentials:'same-origin' });
+    if (r.ok) {
+      const j = await r.json();
+      const short = String(j.version || '').split('.').slice(0, 2).join('.');
+      if (short && short !== MY_VERSION && !busy && !$('chat-text').value.trim()) {
+        location.href = location.pathname + '?v=' + encodeURIComponent(short);
+      }
+    }
+  } catch (e) {}
+  finally { syncBusy = false; }
+}, 4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+    "display_name": "房屋剧本 · 空间感知 (House State)",
+    "loading_order": 100,
+    "js": "index.js",
+    "css": "style.css",
+    "author": "workbuddy",
+    "version": "1.34.0",
+    "minimum_client_version": "1.12.0"
+}
