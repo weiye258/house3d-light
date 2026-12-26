@@ -133,7 +133,7 @@
     <div class="map-view-switch" id="map-view-switch">
       <button type="button" id="btn-map3d" title="主地图切换为原版 3D 场景（拖动旋转 / 滚轮缩放 / 点小人选中）">3D 场景</button>
       <button type="button" id="btn-map2d" title="主地图切换回 2.5D 平面图（拖动角色 / 看视线扇形）">2.5D 平面图</button>
-      <button type="button" id="btn-map-roam" title="直接走进公寓自己看：点击/拖动画面转头，WASD 或方向键移动（手机拖动画面转头 + 右下角方向键）">进入漫游</button>
+      <button type="button" id="btn-map-roam" title="直接走进公寓自己看：点击/拖动画面转头，WASD 或方向键移动（手机拖动画面转头 + 左下角摇杆）">进入漫游</button>
     </div>
   </div>
 
@@ -148,6 +148,9 @@
     <div class="row" style="margin-top:4px">
       <label>小人</label><select id="sprite-pick" style="flex:1"></select>
       <span class="tip">每个角色单独保存立绘</span>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <label>称呼</label><input id="actor-aliases" type="text" style="flex:1;min-width:120px" placeholder="用逗号分隔，如：妈妈, 妈" title="群聊里叫这些称呼也算点名该角色（只让被点名的角色先接话）；模型写【接近:称呼】也会解析到该角色。不填就只认角色卡名字/角色卡里写的别称">
     </div>
     <div id="sense-mini" class="box"></div>
     <div class="fpv-box" id="fpv-box">
@@ -213,7 +216,7 @@
 </details>
 
 <script type="module">
-const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.60';
+const MY_VERSION = new URLSearchParams(location.search).get('v') || '1.61';
 let P = null;
 try { await import('./physics.js?v=' + encodeURIComponent(MY_VERSION)); P = globalThis.HousePhysics; } catch (e) {}
 // VRM 离线渲染的 2D 纸片小人（sprites/manifest.json 列出池子；没有就回落到圆点/头像）
@@ -967,7 +970,7 @@ function sync3dUI() {
   const hint = $('map3d-hint');
   if (hint) {
     hint.textContent = roam
-      ? ('漫游中 · ' + (COARSE_PTR ? '拖动画面转头，右下角方向键移动' : '点击画面锁定鼠标转头，WASD / 方向键移动，Shift 加速') + ' · 点右上角「回到俯瞰」退出')
+      ? ('漫游中 · ' + (COARSE_PTR ? '拖动画面转头，左下角摇杆移动' : '点击画面锁定鼠标转头，WASD / 方向键移动，Shift 加速') + ' · 点右上角「回到俯瞰」退出')
       : '';
   }
   const box = $('fpv-box');
@@ -1616,7 +1619,7 @@ function snapshotText() {
     `在场角色：${state.actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
     `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声；开放式通口/吧台矮墙通视通声；冰箱、衣柜、鞋柜等高大物品会挡住视线，矮家具不挡。`,
   ];
-  lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
+  lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；只有明确叫你（叫你的名字或称呼）、或明确对你说「过来/去某处」时，才在台词末尾写移动指令【接近:对方】或【去:房间名】；叫的是别人时不要抢着过去、不要替对方回应，否则系统不会让你挪动。');
   if (me) {
     const ev = currentSpeech();
     const v = P && P.visualFor ? P.visualFor(me, state.actors, cfg) : null;
@@ -1772,6 +1775,12 @@ function render(full) {
   $('sel-name').textContent = cur ? cur.name : '（无）';
   $('btn-del').disabled = !cur;
   renderSpritePick(cur);
+  const aliasInp = $('actor-aliases');
+  if (aliasInp) {
+    aliasInp.disabled = !cur;
+    const al = cur ? (Array.isArray(cur.aliases) ? cur.aliases : String(cur.aliases || '').split(/[,，、\/|;；]+/).map(s => s.trim()).filter(Boolean)) : [];
+    aliasInp.value = al.join('，');
+  }
   $('snapshot').value = snapshotText();
   renderOverview();
   const ev = currentSpeech();
@@ -1826,6 +1835,13 @@ $('sprite-pick').addEventListener('change', (e) => {
   if (!cur) return;
   const val = e.target.value;
   if (val && SPR_IDS.includes(val)) cur.sprite = val; else delete cur.sprite;
+  commit(true);
+});
+$('actor-aliases').addEventListener('change', (e) => {
+  const cur = state.actors.find(a => a.id === selectedId) || state.actors[0];
+  if (!cur) return;
+  const list = String(e.target.value || '').split(/[,，、\/|;；]+/).map(s => s.trim().replace(/^[「『“"（(【\[]+|[」』”"）)】\]]+$/g, '')).filter(s => s && s.length <= 12);
+  cur.aliases = Array.from(new Set(list)).slice(0, 12);
   commit(true);
 });
 $('fpv-big').addEventListener('click', () => {

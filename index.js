@@ -4,8 +4,8 @@
  * 物理上杜绝角色全知；预设/角色卡/世界书仍由酒馆原生 Generate 组装。
  */
 const MODULE = 'house-state';
-const VERSION = '1.60';
-const MANIFEST_VERSION = '1.60.0';
+const VERSION = '1.61';
+const MANIFEST_VERSION = '1.61.0';
 const PROMPT_KEY = 'house-state-snapshot';
 const LORE_KEY = 'house-state-lore';
 const PROTOCOL_KEY = 'house-state-protocol';
@@ -540,6 +540,7 @@ function normActor(a, mapId) {
         facing: Math.round(((Number(a.facing ?? 0) || 0) % 360 + 360) % 360),
         sprite: String(a.sprite || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32),
         vrm: VRM_FILE_RE.test(String(a.vrm || '')) ? String(a.vrm) : '',
+        aliases: normalizeAliases(a.aliases),
     };
 }
 
@@ -591,7 +592,7 @@ function buildSnapshot(state, actorName, ctx, speech) {
         `在场角色：${actors.map(a => `<${a.name}>`).join('、') || '无'}（房间归属仅由你自己的视线行提供）`,
         `隔断：实墙完全遮挡视线与声音；磨砂玻璃只见轮廓、声音发闷；门洞通视通声。`,
     ];
-    lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；有人叫你过去/去某屋，必须在台词末尾写移动指令【接近:对方】或【去:房间名】，否则系统不会让你挪动。');
+    lines.push('【约束】只依据上面的视野与听觉回应：你听不到或只听到残字的话，就当不知道或没听清，不要复述原文；你在哪个房间以「你所在」为准，系统没给你换位置前不要自称在别的房间；只有明确叫你（叫你的名字或称呼）、或明确对你说「过来/去某处」时，才在台词末尾写移动指令【接近:对方】或【去:房间名】；叫的是别人时不要抢着过去、不要替对方回应，否则系统不会让你挪动。');
     if (me) {
         const v = lib.visualFor ? lib.visualFor(me, actors, cfg) : { sight: lib.perceptionFor(me, actors, speech, cfg).sight, furniture: [] };
         const sight = (v.sight || []).map(s =>
@@ -717,6 +718,20 @@ function resolveMoveIntentTarget(intent, actors, ctx) {
     const part = actors.filter(a => a && a.name && a.name !== '我' &&
         (a.name.toLowerCase().includes(low) || low.includes(a.name.toLowerCase())));
     if (part.length === 1) return Object.assign({}, intent, { target: part[0].name });
+    // 模型写称呼（如【接近:妈妈】）时按角色填的「称呼」或角色卡别称解析到真名
+    try {
+        const hit = [];
+        for (const a of actors) {
+            if (!a || !a.name) continue;
+            const al = normalizeAliases(a.aliases);
+            try {
+                const ch = (Array.isArray(ctx && ctx.characters) ? ctx.characters : []).find(c => c && c.name === a.name);
+                if (ch) for (const w of cardAliases(ch)) if (!al.includes(w)) al.push(w);
+            } catch (e) {}
+            if (al.some(w => w && w.toLowerCase() === low)) hit.push(a.name);
+        }
+        if (hit.length === 1) return Object.assign({}, intent, { target: hit[0] });
+    } catch (e) {}
     return intent;
 }
 function moveMsgKey(ctx, message, index) {
@@ -934,17 +949,35 @@ function maskChatHistory(chat, ctx, meName) {
 // 在用户发送时按「自然提到角色名（或角色卡 别称/别名/昵称 里的称呼）/ （角色名）标签 / 广播」接管：
 // 临时调整在场成员的 talkativeness 与 allow_self_responses（只改内存，生成结束立刻还原）——
 // 点到一个/多个人 → 只让被点的接；谁都没点到 → 广播，在场全员接。
+function normalizeAliases(v) {
+    const arr = Array.isArray(v) ? v : String(v || '').split(/[,，、\/|;；]+/);
+    const out = [];
+    for (const raw of arr) {
+        const a = String(raw || '').trim().replace(/^[「『“"（(【\[]+|[」』”"）)】\]]+$/g, '');
+        if (a && a.length <= 12 && !out.includes(a)) out.push(a);
+    }
+    return out.slice(0, 12);
+}
 function cardAliases(ch) {
     const out = [];
     try {
         if (!ch) return out;
         const desc = String(ch.description || (ch.data && ch.data.description) || '');
-        const re = /(?:别称|别名|昵称|称呼|小名)\s*[:：]\s*([^\n\r]+)/g;
+        // 角色卡里常见的称呼写法：别称：妈妈 / 关系：林凡的妈妈 / 称呼：妈
+        const re = /(?:别称|别名|昵称|称呼|小名|关系|身份|角色)\s*[:：]\s*([^\n\r]+)/g;
         let m;
         while ((m = re.exec(desc))) {
             for (const w of m[1].split(/[，,、\/|;；\s]+/)) {
                 const a = String(w || '').trim().replace(/^[「『“"（(【\[]+|[」』”"）)】\]]+$/g, '');
-                if (a && a.length <= 8 && a !== String(ch.name || '') && !out.includes(a)) out.push(a);
+                if (!a) continue;
+                const cands = [a];
+                if (a.includes('的')) {
+                    const tail = a.slice(a.lastIndexOf('的') + 1).trim();
+                    if (tail) cands.push(tail);
+                }
+                for (const c of cands) {
+                    if (c && c.length <= 8 && c !== String(ch.name || '') && !out.includes(c)) out.push(c);
+                }
             }
         }
     } catch (e) {}
@@ -962,7 +995,57 @@ function restoreTurn() {
         for (const it of b.chars) it.ch.talkativeness = it.old;
     } catch (e) {}
 }
-function armGroupTurn(ctx) {
+// 从一句话里判断在叫谁：优先（角色名）标签 / 角色名，其次角色卡别称和扩展里给角色填的「称呼」
+// 返回 { idxOk, namedTargets, targets, named, mentioned, byTag, broadcast }
+function turnTargetInfo(ctx, textOverride) {
+    const lib = P();
+    if (!lib || !ctx || !ctx.groupId) return null;
+    const g = (ctx.groups || []).find(x => String(x.id) === String(ctx.groupId));
+    if (!g || !Array.isArray(g.members)) return null;
+    const chars = ctx.characters || [];
+    const disabled = Array.isArray(g.disabled_members) ? g.disabled_members : [];
+    const enabled = g.members.filter(m => !disabled.includes(m));
+    const idxOk = enabled.map(m => chars.findIndex(c => c && c.avatar === m)).filter(i => i >= 0);
+    if (!idxOk.length) return null;
+    const actors = (getState(ctx).actors || []).map(a => normActor(a, getMapId(ctx)));
+    const present = new Set(actors.map(a => a.name));
+    let text = textOverride;
+    if (text == null) {
+        const hist = Array.isArray(ctx.chat) ? ctx.chat : [];
+        let last = null;
+        for (let i = hist.length - 1; i >= 0; i--) { const m = hist[i]; if (m && !m.is_system) { last = m; break; } }
+        text = last ? lib.stripMoveTags(String(last.mes || '')).text : '';
+    }
+    text = String(text || '');
+    const parsed = lib.parseTags(text, getRules(ctx), actors.map(a => a.name));
+    const named = new Set(parsed.targetNames || []);
+    const aliases = new Map();
+    const addAlias = (name, list) => {
+        const cur = aliases.get(name) || [];
+        for (const w of (list || [])) { const s = String(w || '').trim(); if (s && !cur.includes(s)) cur.push(s); }
+        aliases.set(name, cur);
+    };
+    for (const i of idxOk) {
+        const ch = chars[i];
+        if (ch && ch.name) addAlias(String(ch.name), cardAliases(ch));
+    }
+    for (const a of actors) addAlias(a.name, normalizeAliases(a.aliases));
+    const mentioned = [];
+    for (const a of actors) {
+        if (!present.has(a.name)) continue;
+        const cands = [a.name].concat(aliases.get(a.name) || []);
+        if (cands.some(w => w && text.includes(w))) {
+            if (!named.has(a.name)) mentioned.push(a.name);
+            named.add(a.name);
+        }
+    }
+    const namedTargets = idxOk.filter(i => named.has(String(chars[i].name || '')) && present.has(String(chars[i].name || '')));
+    return {
+        text, idxOk, namedTargets, targets: namedTargets.length ? namedTargets.slice() : idxOk.slice(),
+        named, mentioned, byTag: Array.from(parsed.targetNames || []), broadcast: namedTargets.length === 0,
+    };
+}
+function armGroupTurn(ctx, textOverride) {
     try {
         const lib = P();
         const s = store(ctx);
@@ -971,56 +1054,28 @@ function armGroupTurn(ctx) {
         restoreTurn();
         const g = (ctx.groups || []).find(x => String(x.id) === String(ctx.groupId));
         if (!g || !Array.isArray(g.members)) return;
-        if (Number(g.activation_strategy ?? 0) !== 0) return; // 仅 NATURAL 策略需要接管
+        if (Number(g.activation_strategy ?? 0) !== 0) return; // 仅 NATURAL 策略需要接管（副屏发送另有 force_chid 兜底）
+        const info = turnTargetInfo(ctx, textOverride);
+        if (!info) return;
         const chars = ctx.characters || [];
-        const disabled = Array.isArray(g.disabled_members) ? g.disabled_members : [];
-        const enabled = g.members.filter(m => !disabled.includes(m));
-        const idxOk = enabled.map(m => chars.findIndex(c => c && c.avatar === m)).filter(i => i >= 0);
-        if (!idxOk.length) return;
-        const actors = (getState(ctx).actors || []).map(a => normActor(a, getMapId(ctx)));
-        const hist = Array.isArray(ctx.chat) ? ctx.chat : [];
-        let last = null;
-        for (let i = hist.length - 1; i >= 0; i--) { const m = hist[i]; if (m && !m.is_system) { last = m; break; } }
-        const text = last ? lib.stripMoveTags(String(last.mes || '')).text : '';
-        const parsed = lib.parseTags(text, getRules(ctx), actors.map(a => a.name));
-        const named = new Set(parsed.targetNames || []);
-        const present = new Set(actors.map(a => a.name));
-        // 角色名 + 角色卡里的别称，出现在正文任意位置就算点名（不需要加括号）
-        const aliases = new Map();
-        for (const i of idxOk) {
-            const ch = chars[i];
-            if (ch && ch.name) aliases.set(String(ch.name), cardAliases(ch));
-        }
-        const mentioned = [];
-        for (const a of actors) {
-            if (!present.has(a.name)) continue;
-            const cands = [a.name].concat(aliases.get(a.name) || []);
-            if (cands.some(w => w && text.includes(w))) {
-                if (!named.has(a.name)) mentioned.push(a.name);
-                named.add(a.name);
-            }
-        }
-        let targets = idxOk.filter(i => named.has(String(chars[i].name || '')) && present.has(String(chars[i].name || '')));
-        const namedTargets = targets.slice();
-        if (!targets.length) targets = idxOk; // 无点名 / 点名对象不在场 → 广播：在场全员
         // 诊断：最近一次「谁接话」的判定，落到 settings.lastTurn
         try {
             if (s) {
                 s.lastTurn = {
-                    ts: Date.now(), text: text.slice(0, 80),
-                    mentioned: mentioned.slice(0, 8),
-                    byTag: Array.from(parsed.targetNames || []).slice(0, 8),
-                    targets: namedTargets.map(i => String(chars[i].name || '')),
-                    broadcast: namedTargets.length === 0,
+                    ts: Date.now(), text: info.text.slice(0, 80),
+                    mentioned: info.mentioned.slice(0, 8),
+                    byTag: info.byTag.slice(0, 8),
+                    targets: info.namedTargets.map(i => String(chars[i].name || '')),
+                    broadcast: info.broadcast,
                 };
                 void saveNow(ctx);
             }
         } catch (e) {}
         const backup = { group: g, allowSelf: g.allow_self_responses === true, chars: [] };
-        for (const i of idxOk) backup.chars.push({ ch: chars[i], old: chars[i].talkativeness });
+        for (const i of info.idxOk) backup.chars.push({ ch: chars[i], old: chars[i].talkativeness });
         turnBackup = backup;
         g.allow_self_responses = true; // 解除「上一位说话者被 ban」，点名对象刚说过也能接
-        for (const i of idxOk) chars[i].talkativeness = targets.includes(i) ? 1 : 0;
+        for (const i of info.idxOk) chars[i].talkativeness = info.targets.includes(i) ? 1 : 0;
         turnTimer = setTimeout(restoreTurn, 30000);
     } catch (e) { reportError('armGroupTurn', e); }
 }
@@ -1329,7 +1384,17 @@ async function handleChatSend(data) {
             const { sendMessageAsUser } = await import(MAIN_URL);
             await sendMessageAsUser(text, null, null, false, sender);
             pushChat();
-            await ctx.generate('normal');
+            // 点名谁就强制谁先接话：不依赖 NATURAL 策略/事件顺序，避免「叫妈妈却是爸爸接话」
+            let genOpts = undefined;
+            try {
+                const c2 = ctxNow() || ctx;
+                armGroupTurn(c2, text);
+                const info = turnTargetInfo(c2, text);
+                if (info && info.namedTargets && info.namedTargets.length === 1) {
+                    genOpts = { force_chid: info.namedTargets[0] };
+                }
+            } catch (e) { reportError('handleChatSend targets', e); }
+            await ctx.generate('normal', genOpts);
         } else {
             const message = { name: sender, is_user: false, is_system: false, mes: text, send_date: Date.now() };
             ctx.chat.push(message);
