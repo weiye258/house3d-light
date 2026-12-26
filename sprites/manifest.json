@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "canvas": { "width": 256, "height": 384, "worldSpan": 2.0, "footY": 384 },
+  "pool": [
+    { "id": "suxiao", "name": "苏筱", "aliases": ["苏筱", "suxiao", "Aera", "aera"] },
+    { "id": "lara", "name": "Lara", "aliases": ["Lara", "lara", "赖拉"] },
+    { "id": "onyx", "name": "Onyx", "aliases": ["Onyx", "onyx"] },
+    { "id": "dhahlia", "name": "Dhahlia", "aliases": ["Dhahlia", "dhahlia"] },
+    { "id": "velara", "name": "Velara", "aliases": ["Velara", "velara"] }
+  ]
+}
